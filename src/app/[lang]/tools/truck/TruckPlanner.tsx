@@ -42,12 +42,13 @@ const PAD = 14;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-const START: Saved = {
+/** The starting plan, its sample cases named in the page's language. */
+const startPlan = (names: readonly string[]): Saved => ({
   truck: TRUCKS[2],
-  types: CASE_PRESETS.slice(0, 3).map((p, i) => ({ ...p, id: uid(), qty: [8, 1, 6][i], color: CASE_COLORS[i] })),
+  types: CASE_PRESETS.slice(0, 3).map((p, i) => ({ ...p, name: names[i] ?? p.name, id: uid(), qty: [8, 1, 6][i], color: CASE_COLORS[i] })),
   placed: [],
   metric: false,
-};
+});
 
 interface Drag {
   /** moving a case already in the truck; null when it comes from the list */
@@ -68,9 +69,10 @@ export function TruckPlanner() {
   const { t: T, locale } = useI18n();
   const tf = T.files;
   // kept in the open project, or on this device
-  const { state, setState, project, saving } = useToolState("truck", STORE_KEY, START, (v) => {
+  const [start] = useState(() => startPlan(t.presetNames));
+  const { state, setState, project, saving } = useToolState("truck", STORE_KEY, start, (v) => {
     const saved = v as Saved;
-    return saved?.truck && Array.isArray(saved.types) && Array.isArray(saved.placed) ? saved : START;
+    return saved?.truck && Array.isArray(saved.types) && Array.isArray(saved.placed) ? saved : start;
   });
   const [sel, setSel] = useState<string | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -530,14 +532,15 @@ export function TruckPlanner() {
             value=""
             aria-label={t.preset}
             onChange={(e) => {
-              const p = CASE_PRESETS[Number(e.target.value)];
-              if (p) update((s) => ({ ...s, types: [...s.types, { ...p, id: uid(), qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }));
+              const i = Number(e.target.value);
+              const p = CASE_PRESETS[i];
+              if (p) update((s) => ({ ...s, types: [...s.types, { ...p, name: t.presetNames[i] ?? p.name, id: uid(), qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }));
             }}
           >
             <option value="">{t.preset}</option>
             {CASE_PRESETS.map((p, i) => (
               <option key={p.name} value={i}>
-                {p.name} · {len(p.l)} × {len(p.w)} × {len(p.h)}
+                {t.presetNames[i] ?? p.name} · {len(p.l)} × {len(p.w)} × {len(p.h)}
               </option>
             ))}
           </select>

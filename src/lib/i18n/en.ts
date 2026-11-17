@@ -789,6 +789,8 @@ export const en = {
     units: "Units",
     cases: "Cases",
     preset: "Add a common case…",
+    // the common cases' names, in the order of CASE_PRESETS (src/lib/truck.ts)
+    presetNames: ["Moving head 2-way", "Console case", "Truss 10' (12\" box)", "Motor case 1T", "Cable trunk", "Power distro", "LED wall case (6 panels)", "Speaker cart"],
     caseName: "Case",
     qty: "Qty",
     addCase: "+ Add case",
@@ -1132,7 +1134,7 @@ export const en = {
     paperColor: "Load {c} paper",
     noColor: "No position color",
     stickersNote: "One group of sheets per position color, so each prints on its own colored paper. Text and logo in black.",
-    tableHint: "Click a column's name to sort (click again for the other way). Shift+click or Cmd/Ctrl+click rows to pick several; a change on one picked row goes to all of them. Right-click: consecutive patch, mode (with its channels) and type. Drop a GDTF on a fixture to give it that type.",
+    tableHint: "Click a column's name to sort (click again for the other way). Shift+click or Cmd/Ctrl+click rows (or tick their boxes) to pick several; a change on one picked row goes to all of them. Right-click (on a touch screen, hold a finger on a row): consecutive patch, mode (with its channels) and type. Drop a GDTF on a fixture to give it that type.",
     sortHint: "Sort by this column",
     noFoot: ["{n} with unknown channels: patched as 1 channel. Type its channels or add its GDTF.", "{n} with unknown channels: patched as 1 channel each. Type their channels or add their GDTF."],
     selectGroup: "Select group {g}",
