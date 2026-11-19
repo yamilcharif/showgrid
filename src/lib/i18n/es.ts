@@ -351,6 +351,7 @@ export const es: Dict = {
     lede: "Publica tu equipo o tus habilidades y escribe a empresas de renta y crew.",
     linkError: "Ese enlace no funcionó. Puede que haya vencido o ya se haya usado. Pide un código nuevo abajo.",
     email: "Correo de trabajo",
+    emailPlaceholder: "tu@empresa.com",
     password: "Contraseña",
     signIn: "Entrar",
     signingIn: "Entrando…",

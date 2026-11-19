@@ -101,7 +101,7 @@ function EmailField({ email, setEmail }: EmailProps) {
         type="email"
         autoComplete="email"
         required
-        placeholder="you@company.com"
+        placeholder={t.signIn.emailPlaceholder}
         value={email}
         onChange={(e) => setEmail(e.target.value)}
       />

@@ -351,6 +351,7 @@ export const en = {
     lede: "List your gear or your skills, and message rental houses and crew.",
     linkError: "That sign-in link didn't work. It may have expired or already been used. Send a new code below.",
     email: "Work email",
+    emailPlaceholder: "you@company.com",
     password: "Password",
     signIn: "Sign in",
     signingIn: "Signing in…",
