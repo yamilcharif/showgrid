@@ -956,7 +956,7 @@ export const es: Dict = {
     outputFit: "Ajustar a las pantallas",
     outputScreens: "Pantallas en este output",
     outputEmpty: "Agrega una pantalla de tu lista.",
-    outputNoScreens: "Primero guarda una pantalla en tu lista (a la derecha) y después agrégala aquí.",
+    outputNoScreens: "Primero guarda una pantalla en Mis pantallas y después agrégala aquí.",
     outputAdd: "Agregar al output",
     outputOverlap: "Se pisa con otra pantalla.",
     outputOutside: "Se sale del output.",

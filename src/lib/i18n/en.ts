@@ -957,7 +957,7 @@ export const en = {
     outputFit: "Shrink to the screens",
     outputScreens: "Screens on this output",
     outputEmpty: "Add a screen from your list.",
-    outputNoScreens: "Save a screen to your list first (on the right), then add it here.",
+    outputNoScreens: "Save a screen to My screens first, then add it here.",
     outputAdd: "Add to the output",
     outputOverlap: "Overlaps another screen.",
     outputOutside: "Runs off the output.",
