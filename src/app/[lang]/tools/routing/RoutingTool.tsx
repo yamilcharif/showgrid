@@ -128,7 +128,7 @@ export function RoutingTool() {
           <NumInput min={0} value={v.driverDay} onChange={(e) => setVehicle(v.id, { driverDay: money0(e.target.value) })} />
         </label>
         <label className="field">
-          <span>{t.dayRate}</span>
+          <span>{v.kind === "truck" ? t.truckDayRate : t.dayRate}</span>
           <NumInput min={0} value={v.dayRate || ""} placeholder="0" onChange={(e) => setVehicle(v.id, { dayRate: money0(e.target.value) })} />
         </label>
         <label className="field">
@@ -339,7 +339,10 @@ export function RoutingTool() {
         <p className="small route-pack">
           {pack ? (
             <>
-              {fmt(pack.byWeight ? t.packWeight : t.packSays, { n: pack.n, size: pack.size === "custom" ? "" : `${pack.size}'`, cases: pack.cases })}{" "}
+              {fmt(pack.byWeight ? t.packWeight : t.packSays, {
+                cases: pack.cases,
+                trucks: fmt(pack.size === "custom" ? (pack.n === 1 ? t.packTrucks.one : t.packTrucks.many) : pack.n === 1 ? t.packTrucks.oneSize : t.packTrucks.manySize, { n: pack.n, size: `${pack.size}'` }),
+              })}{" "}
               <Link className="link small" href="/tools/truck">
                 {t.openPack}
               </Link>
@@ -563,7 +566,7 @@ export function RoutingTool() {
               </li>
               {g.v.dayRate > 0 && (
                 <li>
-                  {fmt(t.costVehicle, { d: g.days, n: g.v.count, rate: usd(g.v.dayRate) })}
+                  {fmt(g.v.kind === "truck" ? t.costTruck : t.costVehicle, { d: g.days, n: g.v.count, rate: usd(g.v.dayRate) })}
                   <strong className="num">{usd(g.vehicle)}</strong>
                 </li>
               )}
