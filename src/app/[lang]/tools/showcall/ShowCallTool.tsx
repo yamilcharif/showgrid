@@ -78,6 +78,13 @@ export function ShowCallTool() {
   const statusRef = useRef<HTMLSpanElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const setListRef = useRef<HTMLInputElement>(null);
+  // the moment whose name is being typed in its row (no window.prompt: it is blocked in app wrappers)
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const rename = (id: string, value: string) => {
+    const n = value.trim();
+    if (n) set({ songs: s.songs.map((y) => (y.id === id ? { ...y, name: n.slice(0, 120) } : y)) });
+    setRenaming(null);
+  };
 
   const song = s.songs.find((x) => x.id === s.current) ?? s.songs[0];
   const cues = useMemo(() => sortCues(s.cues.filter((c) => c.song === song?.id)), [s.cues, song?.id]);
@@ -570,10 +577,9 @@ export function ShowCallTool() {
                   type="button"
                   className="btn sm"
                   onClick={() => {
-                    const name = window.prompt(t.songName, `${t.songWord} ${s.songs.length + 1}`)?.trim();
-                    if (!name) return;
                     const id = newId();
-                    set({ songs: [...s.songs, { id, name }], current: id });
+                    set({ songs: [...s.songs, { id, name: `${t.songWord} ${s.songs.length + 1}` }], current: id });
+                    setRenaming(id);
                   }}
                 >
                   + {t.addSong}
@@ -595,20 +601,36 @@ export function ShowCallTool() {
                 const count = s.cues.filter((c) => c.song === x.id).length;
                 return (
                   <li key={x.id} className={x.id === song?.id ? "on" : undefined}>
-                    <button type="button" className="sc-song" onClick={() => set({ current: x.id })}>
-                      <span className="num muted">{i + 1}</span>
-                      <span className="sc-song-name">{x.name}</span>
-                      <span className="muted small">{plural(count, t.cues)}</span>
-                    </button>
+                    {renaming === x.id ? (
+                      <label className="sc-song">
+                        <span className="num muted">{i + 1}</span>
+                        <input
+                          className="sc-song-input"
+                          aria-label={t.songName}
+                          defaultValue={x.name}
+                          maxLength={120}
+                          autoFocus
+                          onFocus={(e) => e.currentTarget.select()}
+                          onBlur={(e) => rename(x.id, e.currentTarget.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                            if (e.key === "Escape") setRenaming(null);
+                          }}
+                        />
+                      </label>
+                    ) : (
+                      <button type="button" className="sc-song" onClick={() => set({ current: x.id })}>
+                        <span className="num muted">{i + 1}</span>
+                        <span className="sc-song-name">{x.name}</span>
+                        <span className="muted small">{plural(count, t.cues)}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="sc-song-act"
                       aria-label={t.rename}
                       title={t.rename}
-                      onClick={() => {
-                        const n = window.prompt(t.rename, x.name)?.trim();
-                        if (n) set({ songs: s.songs.map((y) => (y.id === x.id ? { ...y, name: n } : y)) });
-                      }}
+                      onClick={() => setRenaming(x.id)}
                     >
                       ✎
                     </button>

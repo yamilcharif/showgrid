@@ -1192,6 +1192,7 @@ a.co:hover { text-decoration-color: currentColor; }
 .sc-song { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; text-align: left; background: none; border: 0; color: inherit; padding: 6px 0; cursor: pointer; font: inherit; }
 .sc-song .num { grid-row: 1 / 3; align-self: center; min-width: 1.6em; text-align: right; }
 .sc-song-name { font-weight: 600; overflow-wrap: anywhere; line-height: 1.25; }
+.sc-song-input { min-width: 0; width: 100%; font: inherit; font-weight: 600; font-size: 16px; padding: 4px 6px; border: 1px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .sc-song-act { flex: none; width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; font-size: 15px; }
 .sc-song-act:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
 .sc-song-act:disabled { opacity: 0.3; cursor: default; }
