@@ -144,10 +144,12 @@ export function LabelTool() {
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? (s.metric ? n / 25.4 : n) : 0;
   };
+  // the column whose fill value is being typed under its header (no window.prompt: it is blocked in app wrappers)
+  const [filling, setFilling] = useState<number | null>(null);
   /** Puts one value in a column's empty cells (all of them if none are empty), like a fixture type for every ID. */
-  const fillColumn = (c: number) => {
-    const v = window.prompt(fmt(t.fillPrompt, { col: colName(c) }));
-    if (v == null) return;
+  const fillColumn = (c: number, v: string) => {
+    setFilling(null);
+    if (!v.trim()) return;
     const start = s.headers ? 1 : 0;
     const anyEmpty = s.rows.some((r, k) => k >= start && !(r[c] ?? "").trim());
     set({ rows: s.rows.map((r, k) => (k >= start && (!anyEmpty || !(r[c] ?? "").trim()) ? Object.assign([...r], { [c]: v }) : r)) });
@@ -694,10 +696,28 @@ export function LabelTool() {
                       <th key={c}>
                         <span className="lab-th">
                           <input value={head[c] ?? ""} aria-label={colName(c)} onChange={(e) => editCell(0, c, e.target.value)} />
-                          <button type="button" className="link small" title={t.fillCol} aria-label={`${t.fillCol}: ${colName(c)}`} onClick={() => fillColumn(c)}>
+                          <button type="button" className="link small" title={t.fillCol} aria-label={`${t.fillCol}: ${colName(c)}`} onClick={() => setFilling(filling === c ? null : c)}>
                             ⇣
                           </button>
                         </span>
+                        {filling === c && (
+                          <input
+                            className="lab-fill"
+                            aria-label={fmt(t.fillPrompt, { col: colName(c) })}
+                            title={fmt(t.fillPrompt, { col: colName(c) })}
+                            placeholder={t.fillCol}
+                            autoFocus
+                            enterKeyHint="done"
+                            onBlur={(e) => fillColumn(c, e.currentTarget.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") e.currentTarget.blur();
+                              if (e.key === "Escape") {
+                                e.currentTarget.value = "";
+                                e.currentTarget.blur();
+                              }
+                            }}
+                          />
+                        )}
                       </th>
                     ))}
                     <th />
