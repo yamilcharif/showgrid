@@ -1348,7 +1348,7 @@ a.co:hover { text-decoration-color: currentColor; }
 .join-switch span { font-weight: 600; }
 .btn.join-btn { background: var(--accent-soft); border-color: var(--line); }
 /* the tagline wraps into a narrow column once the header also has the sign-up button */
-@media (max-width: 1080px) { .top .tagline { display: none; } }
+@media (max-width: 1280px) { .top .tagline { display: none; } }
 .top .tagline { white-space: nowrap; }
 /* small phones: the logo alone, so Sign in and Join both fit */
 @media (max-width: 420px) { .top .wordmark { display: none; } }
@@ -1405,3 +1405,29 @@ body { overflow-x: clip; }
 @media (max-width: 1000px) { .strip { --n: 4; } }
 @media (max-width: 760px) { .strip { --n: 3; } }
 @media (max-width: 520px) { .strip { --n: 2; } }
+
+/* top bar between phone and desktop width (big phones, phones sideways, tablets): Tools, Suggestions, Gear list and
+   Messages become icons, so Sign in / Join or the account menu always stays on screen at the right */
+.show-md { display: none; }
+@media (max-width: 1120px) {
+  .top nav .hide-md { display: none; }
+  .top nav .show-md { display: inline; }
+  .btn.acct { max-width: 180px; }
+}
+@media (max-width: 860px) { .btn.acct { max-width: 104px; } }
+@media (max-width: 640px) { .btn.acct { max-width: 120px; } }
+@media (max-width: 400px) { .btn.acct { max-width: 86px; } }
+
+/* truck pack: the tour's trucks (Truck 1, Truck 2…) as tabs over the truck settings */
+.truck-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.truck-tabs button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; padding: 7px 11px; border-radius: var(--r); cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.truck-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.truck-tabs button.on .muted { color: inherit; opacity: 0.75; }
+.truck-tabs .truck-add { background: transparent; border-style: dashed; }
+.truck-name { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.truck-name input { flex: 1 1 160px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; background: var(--surface-2); color: var(--ink); font: inherit; }
+.btn.danger { background: var(--tally); color: #fff; border-color: var(--tally); }
+/* wide screens: a long account name squeezes the tagline instead of pushing the menu off the bar */
+.top .brand { min-width: 0; }
+@media (min-width: 1121px) { .top nav { flex-shrink: 0; } }
+.top .tagline { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

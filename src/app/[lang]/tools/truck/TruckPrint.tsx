@@ -10,6 +10,8 @@ export type PrintMode = "plan" | "labels";
 
 interface Props {
   mode: PrintMode;
+  /** the truck's name when the tour has several */
+  label?: string;
   truck: TruckSize;
   placed: Placed[];
   types: Map<string, CaseType>;
@@ -23,7 +25,7 @@ interface Props {
 
 
 /** What gets printed: the plan with its views and load list, or a sheet of case labels. Lives outside the page so only it prints. */
-export function TruckPrint({ mode, truck, placed, types, metric, fromDoors, shot, logo, groups }: Props) {
+export function TruckPrint({ mode, label, truck, placed, types, metric, fromDoors, shot, logo, groups }: Props) {
   const { t: T, locale } = useI18n();
   const t = T.truck;
   const num = caseNumbers(placed, types, fromDoors);
@@ -53,6 +55,7 @@ export function TruckPrint({ mode, truck, placed, types, metric, fromDoors, shot
                 <div className="cl-top">
                   <span className="cl-num">#{num.get(p.uid)}</span>
                   <span className="cl-truck">
+                    {label ? `${label} · ` : ""}
                     {fmt(t.feet, { n: truck.key === "custom" ? Math.round(truck.l / 12) : truck.key })}
                   </span>
                 </div>
@@ -83,7 +86,8 @@ export function TruckPrint({ mode, truck, placed, types, metric, fromDoors, shot
           {logo && <img className="pp-logo" src={logo} alt="" />}
           <div>
             <h1>
-              {t.planTitle} · {fmt(t.feet, { n: truck.key === "custom" ? Math.round(truck.l / 12) : truck.key })}
+              {t.planTitle} · {label ? `${label} · ` : ""}
+              {fmt(t.feet, { n: truck.key === "custom" ? Math.round(truck.l / 12) : truck.key })}
             </h1>
             <p>
               {t.inside}: {len(truck.l)} × {len(truck.w)} × {len(truck.h)} · {fmt(t.printed, { date })} · show-grid.com
