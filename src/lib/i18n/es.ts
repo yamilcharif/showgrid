@@ -1527,4 +1527,5 @@ export const es: Dict = {
     multiPax: "Google busca hasta {n} personas a la vez",
     part: "Parte {n}",
   },
+  confirm: { yes: "Sí", cancel: "Cancelar" },
 };

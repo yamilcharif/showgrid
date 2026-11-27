@@ -1431,3 +1431,11 @@ body { overflow-x: clip; }
 .top .brand { min-width: 0; }
 @media (min-width: 1121px) { .top nav { flex-shrink: 0; } }
 .top .tagline { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* inline "are you sure?" (ConfirmButton), in place of window.confirm */
+.confirm-ask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.confirm-ask .btn.sm { min-height: 32px; }
+/* in a row of small icons, the question takes its own line under the row */
+.sc-songs li, .pat-mine li { flex-wrap: wrap; }
+.sc-songs .confirm-ask, .pat-lib-acts:has(.confirm-ask) { flex-basis: 100%; padding: 4px 0; }
+.pat-lib-acts:has(.confirm-ask) { flex-wrap: wrap; }

@@ -1528,6 +1528,7 @@ export const en = {
     multiPax: "Google searches up to {n} people at a time",
     part: "Part {n}",
   },
+  confirm: { yes: "Yes", cancel: "Cancel" },
 };
 
 type Shape<T> = { [K in keyof T]: T[K] extends readonly string[] ? readonly string[] : T[K] extends string ? string : Shape<T[K]> };

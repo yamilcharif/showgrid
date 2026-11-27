@@ -4,6 +4,7 @@ import { NumInput } from "@/components/NumInput";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountNeeded, useSignedIn } from "@/components/AccountGate";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { useT } from "@/components/I18n";
 import { shrinkImage } from "@/lib/image";
 import { ProjectBar, useToolState } from "@/components/Projects";
@@ -664,14 +665,9 @@ export function TruckPlanner() {
           </div>
           {st.over > 0 && <div className="bad">{fmt(t.overPayload, { n: fmtWeight(st.over, metric) })}</div>}
           {st.tooTall > 0 && <div className="bad">{plural(st.tooTall, t.tooTall)}</div>}
-          <button
-            type="button"
-            className="link small"
-            disabled={!placed.length}
-            onClick={() => window.confirm(t.confirmClear) && update((s) => ({ ...s, placed: [] }))}
-          >
+          <ConfirmButton className="link small" disabled={!placed.length} ask={t.confirmClear} onConfirm={() => update((s) => ({ ...s, placed: [] }))}>
             {t.clear}
-          </button>
+          </ConfirmButton>
         </div>
 
         {(state.groups?.length ?? 0) > 0 && placed.length > 0 && <GroupTable plan={state} t={t} metric={metric} />}

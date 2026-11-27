@@ -1,6 +1,7 @@
 "use client";
 
 import { NumInput } from "@/components/NumInput";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/components/I18n";
 import { ProjectBar, useToolState } from "@/components/Projects";
@@ -230,13 +231,11 @@ export function ShowCallTool() {
 
   const firstMoment = () => ({ id: newId(), name: `${t.songWord} 1` });
   const clearSetList = () => {
-    if (!window.confirm(fmt(t.confirmClearSetList, { n: s.songs.length, c: s.cues.length }))) return;
     const first = firstMoment();
     set({ songs: [first], current: first.id, cues: [] });
     setSelected(null);
   };
   const startOver = () => {
-    if (!window.confirm(t.confirmStartOver)) return;
     const first = firstMoment();
     setS({ ...SHOWCALL_START, songs: [first], current: first.id });
     setSelected(null);
@@ -587,12 +586,12 @@ export function ShowCallTool() {
                 <button type="button" className="btn sm" disabled={!!busy} onClick={() => setListRef.current?.click()}>
                   📄 {t.setList}
                 </button>
-                <button type="button" className="link small sc-danger" onClick={clearSetList}>
+                <ConfirmButton className="link small sc-danger" ask={fmt(t.confirmClearSetList, { n: s.songs.length, c: s.cues.length })} onConfirm={clearSetList}>
                   {t.clearSetList}
-                </button>
-                <button type="button" className="link small sc-danger" onClick={startOver}>
+                </ConfirmButton>
+                <ConfirmButton className="link small sc-danger" ask={t.confirmStartOver} onConfirm={startOver}>
                   {t.startOver}
-                </button>
+                </ConfirmButton>
               </div>
             </div>
             <p className="muted small">{t.songsHint}</p>
@@ -634,13 +633,13 @@ export function ShowCallTool() {
                     >
                       ✎
                     </button>
-                    <button
-                      type="button"
+                    <ConfirmButton
                       className="sc-song-act"
-                      aria-label={t.remove}
+                      label={t.remove}
                       title={t.remove}
-                      onClick={() => {
-                        if (count && !window.confirm(fmt(t.confirmSong, { name: x.name, n: count }))) return;
+                      ask={fmt(t.confirmSong, { name: x.name, n: count })}
+                      skip={!count}
+                      onConfirm={() => {
                         // the last one goes too, replaced by an empty first moment
                         const rest = s.songs.filter((y) => y.id !== x.id);
                         const songs = rest.length ? rest : [firstMoment()];
@@ -648,7 +647,7 @@ export function ShowCallTool() {
                       }}
                     >
                       ✕
-                    </button>
+                    </ConfirmButton>
                   </li>
                 );
               })}
