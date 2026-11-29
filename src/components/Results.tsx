@@ -224,7 +224,8 @@ function GearRow({ g, need, unit, when }: { g: GearHit; need: number; unit: Unit
         <div className="who">
           <Link className="co" href={`/c/${co.slug}`}>{co.name}</Link>
           <span className="muted num">{co.city} · {fmtDist(d, unit)}</span>
-          <span className={`pill${co.src === "manual" ? "" : " live"}`}>
+          {/* the "N min ago" part moves with the clock, so it can differ from the cached server copy */}
+          <span className={`pill${co.src === "manual" ? "" : " live"}`} suppressHydrationWarning>
             <i />
             {co.src === "manual"
               ? t.results.spreadsheet
