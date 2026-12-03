@@ -74,6 +74,8 @@ export function PatchTool() {
   const signedIn = useSignedIn();
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
+  // reading a picture takes a while: which page it's on
+  const [progress, setProgress] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [append, setAppend] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -111,16 +113,17 @@ export function PatchTool() {
     setBusy(true);
     setMsg(null);
     try {
-      const got = await readPatchFile(f, s.types);
-      if (!got.rows.length) return setMsg({ ok: false, text: fmt(t.readNone, { file: f.name }) });
+      const got = await readPatchFile(f, s.types, (n, of) => setProgress(fmt(t.readPicture, { n, of })));
+      if (!got.rows.length) return setMsg({ ok: false, text: fmt(got.picture ? t.readNonePicture : t.readNone, { file: f.name }) });
       const known = new Set(s.types.map((x) => x.name));
       setS((x) => ({ ...x, rows: append ? [...x.rows, ...got.rows] : got.rows, types: [...x.types, ...got.types.filter((y) => !known.has(y.name))] }));
       setSel(new Set());
-      setMsg({ ok: true, text: `${fmt(t.read, { n: got.rows.length, file: f.name })}${got.types.length ? ` ${fmt(t.readTypes, { n: got.types.length })}` : ""}` });
+      setMsg({ ok: true, text: `${fmt(got.picture ? t.readFromPicture : t.read, { n: got.rows.length, file: f.name })}${got.types.length ? ` ${fmt(t.readTypes, { n: got.types.length })}` : ""}` });
     } catch {
       setMsg({ ok: false, text: t.errRead });
     } finally {
       setBusy(false);
+      setProgress("");
     }
   };
 
@@ -342,7 +345,7 @@ export function PatchTool() {
         <h2>{t.import}</h2>
         <div className="inv-actions">
           <button type="button" className="btn primary" disabled={busy} onClick={() => fileRef.current?.click()}>
-            {busy ? t.reading : `📄 ${t.upload}`}
+            {busy ? progress || t.reading : `📄 ${t.upload}`}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => gdtfRef.current?.click()}>
             ＋ {t.gdtf}
@@ -365,7 +368,7 @@ export function PatchTool() {
           ref={fileRef}
           type="file"
           hidden
-          accept=".mvr,.xml,.pdf,.xlsx,.csv,.tsv,.txt,application/pdf,text/csv,text/xml,application/xml"
+          accept=".mvr,.xml,.pdf,.xlsx,.csv,.tsv,.txt,application/pdf,text/csv,text/xml,application/xml,image/png,image/jpeg,image/webp"
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";

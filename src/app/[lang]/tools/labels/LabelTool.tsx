@@ -11,6 +11,8 @@ import { useI18n } from "@/components/I18n";
 import { fmt, plural } from "@/lib/i18n/config";
 import { LABELS_START as START, MAX_ROWS, PAPER, SHEETS, buildLabels, colorKey, partSize, type LabelPart, customSheet, detectFixture, inkFor, parseTable, readTable, type Band, type FixtureCols, type Label, type LabelSettings as Settings, type LabelSide as Side, type Sheet } from "@/lib/labels";
 import { NumInput } from "@/components/NumInput";
+import type { OcrWord } from "@/lib/ocr";
+import type { readPlot } from "@/lib/plotReader";
 
 const STORE_KEY = "sg_labels";
 /** Shrinks an uploaded logo so the settings stay small enough to keep on this device. */
@@ -40,6 +42,10 @@ export function LabelTool() {
     return saved && typeof saved === "object" ? { ...START, ...saved, custom: { ...START.custom, ...saved.custom } } : START;
   });
   const [reading, setReading] = useState(false);
+  // reading a picture takes a while: which page it's on
+  const [progress, setProgress] = useState("");
+  // the list came from a picture, so a letter can be wrong
+  const [fromPicture, setFromPicture] = useState(false);
   const [error, setError] = useState("");
   const [paste, setPaste] = useState("");
   // the part of the labels whose text size is being changed; null changes all the text
@@ -79,6 +85,7 @@ export function LabelTool() {
   }, [printing]);
 
   const loadRows = (rows: string[][]) => {
+    setFromPicture(false);
     const clean = rows.filter((r) => r.some((c) => c.trim())).slice(0, MAX_ROWS);
     const width = Math.max(0, ...clean.map((r) => r.length));
     const headers = clean.length > 1 && width > 1;
@@ -97,27 +104,64 @@ export function LabelTool() {
     setError("");
   };
 
+  /**
+   * Words with where they sit, from a PDF's text or read off a picture. A list whose header names fixture columns
+   * (Fixture ID, Unit Number, Position, Universe/Address…) is a table, even when it's full of patch numbers; otherwise
+   * IDs and patches spread over a drawing make a plot. False when neither fits.
+   */
+  const fromWords = async (f: File, words: OcrWord[], page: Parameters<typeof readPlot>[1], loose: boolean) => {
+    const { wordsToRows, isFixtureTable } = await import("@/lib/ocr");
+    const rows = wordsToRows(words);
+    if (isFixtureTable(rows)) {
+      loadRows(rows);
+      return true;
+    }
+    const { readPlot, fixtureRows, motorRows } = await import("@/lib/plotReader");
+    const found = await readPlot(f, page);
+    if (found.fixtures.length >= 2 || found.motors.length >= 2) {
+      const kind = found.fixtures.length >= 2 ? "fixtures" : "motors";
+      loadRows(kind === "fixtures" ? fixtureRows(found.fixtures) : motorRows(found.motors));
+      setPlot({ fixtures: found.fixtures.length, motors: found.motors.length, kind, rows: { fixtures: fixtureRows(found.fixtures), motors: motorRows(found.motors) } });
+      return true;
+    }
+    if (loose && rows.length >= 2) {
+      loadRows(rows);
+      return true;
+    }
+    return false;
+  };
+
+  /** A picture, or a PDF with no text in it: read the words off the image first. */
+  const openPicture = async (f: File, pdf: boolean) => {
+    const { ocrWords, pdfPageImages, asPlotWords } = await import("@/lib/ocr");
+    const images = pdf ? await pdfPageImages(f) : [f];
+    const words = await ocrWords(images, (n, of) => setProgress(fmt(t.readingPicture, { n, of })));
+    if (!(await fromWords(f, words, { words: asPlotWords(words), shapes: [] }, true))) return setError(t.errNoText);
+    setFromPicture(true);
+  };
+
   const open = async (f: File) => {
     if (/\.xls$/i.test(f.name)) return setError(t.errOldExcel);
     setReading(true);
     setPlot(null);
+    setFromPicture(false);
+    setProgress("");
     try {
-      // a plot is a drawing: read fixtures and motors from where the words sit; a report or list reads as a table
+      const { isImage, fromPdfWords } = await import("@/lib/ocr");
+      if (isImage(f)) return await openPicture(f, false);
       if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {
-        const { readPlot, fixtureRows, motorRows } = await import("@/lib/plotReader");
-        const found = await readPlot(f);
-        if (!found.words) return setError(t.errNoText);
-        if (found.fixtures.length >= 2 || found.motors.length >= 2) {
-          const kind = found.fixtures.length >= 2 ? "fixtures" : "motors";
-          setPlot({ fixtures: found.fixtures.length, motors: found.motors.length, kind, rows: { fixtures: fixtureRows(found.fixtures), motors: motorRows(found.motors) } });
-          return loadRows(kind === "fixtures" ? fixtureRows(found.fixtures) : motorRows(found.motors));
-        }
+        const { readPage } = await import("@/lib/plotReader");
+        const page = await readPage(f);
+        // no words in it: the text was drawn as an image or as lines, so read it like a photo
+        if (!page.words.length) return await openPicture(f, true);
+        if (await fromWords(f, fromPdfWords(page.words), page, false)) return;
       }
       loadRows(await readTable(f));
     } catch {
       setError(t.errRead);
     } finally {
       setReading(false);
+      setProgress("");
     }
   };
 
@@ -303,7 +347,7 @@ export function LabelTool() {
         <h2>{t.data}</h2>
         <div className="inv-actions">
           <button type="button" className="btn primary" disabled={reading} onClick={() => fileRef.current?.click()}>
-            {reading ? t.reading : `📄 ${t.upload}`}
+            {reading ? progress || t.reading : `📄 ${t.upload}`}
           </button>
           {body.length > 0 && <span className="muted small">{plural(body.length, t.rowsLoaded)}</span>}
         </div>
@@ -311,7 +355,7 @@ export function LabelTool() {
           ref={fileRef}
           type="file"
           hidden
-          accept=".xlsx,.xls,.csv,.tsv,.txt,.pdf,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".xlsx,.xls,.csv,.tsv,.txt,.pdf,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/png,image/jpeg,image/webp"
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
@@ -319,6 +363,7 @@ export function LabelTool() {
           }}
         />
         {error && <p className="auth-err">{error}</p>}
+        {fromPicture && !error && <p className="small muted">📷 {t.ocrNote}</p>}
         {plot && (
           <div className="lab-plot">
             <p className="small">{fmt(t.plotFound, { f: plot.fixtures, m: plot.motors })}</p>

@@ -82,7 +82,8 @@ export const blankRow = (): PatchRow => ({ key: uid(), fid: "", type: "", mode: 
 /** "Clay Paky Xtylos 30ch.lit" → "30ch"; "Mode 1" stays. */
 export function cleanMode(m: string) {
   const s = m.trim().replace(/\.lit$/i, "");
-  const ch = s.match(/\d+\s?ch\b.*/i);
+  // "Mode 9 Legacy sPix (68ch)" → "68ch": what's in the brackets, without the closing one
+  const ch = s.match(/\d+\s?ch\b[^)]*/i);
   return ch ? ch[0].trim() : s;
 }
 
@@ -502,7 +503,7 @@ export async function fromPdf(file: File): Promise<PatchRow[]> {
 
 // ---------- reading any file ----------
 
-export type PatchFile = "mvr" | "gdtf" | "xml" | "pdf" | "table";
+export type PatchFile = "mvr" | "gdtf" | "xml" | "pdf" | "image" | "table";
 
 export function kindOf(f: File): PatchFile {
   const n = f.name.toLowerCase();
@@ -510,20 +511,49 @@ export function kindOf(f: File): PatchFile {
   if (n.endsWith(".gdtf")) return "gdtf";
   if (n.endsWith(".xml")) return "xml";
   if (n.endsWith(".pdf") || f.type === "application/pdf") return "pdf";
+  if (f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/.test(n)) return "image";
   return "table";
 }
 
-/** The patch in a file: MVR, console XML, PDF report or plot, Excel or CSV. */
-export async function readPatchFile(f: File, types: FixtureType[]): Promise<{ rows: PatchRow[]; types: FixtureType[] }> {
+/**
+ * A picture of a patch (a photo, a screenshot, or a PDF whose words are an image): the words are read off it, then laid
+ * out as a table, or as a plot when it's a drawing.
+ */
+async function fromPicture(f: File, pdf: boolean, onPage?: (n: number, of: number) => void): Promise<PatchRow[]> {
+  const { ocrWords, pdfPageImages, wordsToRows, asPlotWords } = await import("./ocr");
+  const words = await ocrWords(pdf ? await pdfPageImages(f) : [f], onPage);
+  const rows = fromTable(wordsToRows(words));
+  if (rows.length) return rows;
+  const { readPlot, fixtureRows } = await import("./plotReader");
+  const plot = await readPlot(f, { words: asPlotWords(words), shapes: [] });
+  return plot.fixtures.length >= 2 ? fromTable(fixtureRows(plot.fixtures)) : [];
+}
+
+/** The patch in a file: MVR, console XML, PDF report or plot, Excel or CSV, or a picture of a patch list. */
+export async function readPatchFile(
+  f: File,
+  types: FixtureType[],
+  onPage?: (n: number, of: number) => void,
+): Promise<{ rows: PatchRow[]; types: FixtureType[]; picture?: boolean }> {
   const kind = kindOf(f);
   if (kind === "mvr") return readMvr(f);
   if (kind === "xml") return { rows: fromXml(await f.text(), types), types: [] };
+  if (kind === "image") return { rows: await fromPicture(f, false, onPage), types: [], picture: true };
   if (kind === "pdf") {
-    const rows = await fromPdf(f);
+    const { readPage, readPlot, fixtureRows } = await import("./plotReader");
+    const page = await readPage(f);
+    // no words in it: the text was drawn as an image or as lines, so read it like a photo
+    if (!page.words.length) return { rows: await fromPicture(f, true, onPage), types: [], picture: true };
+    // a report read two ways: by its banners and blocks (type and position between tables), and as one grid whose
+    // columns are found where the header sits (a header only on the first page, empty cells); the fuller one wins
+    const { wordsToRows, fromPdfWords, isFixtureTable } = await import("./ocr");
+    const grid = wordsToRows(fromPdfWords(page.words));
+    const fromGrid = isFixtureTable(grid) ? fromTable(grid) : [];
+    const report = await fromPdf(f);
+    const rows = fromGrid.length > report.length ? fromGrid : report;
     if (rows.length) return { rows, types: [] };
     // a drawing rather than a report: fixtures read off the plot
-    const { readPlot, fixtureRows } = await import("./plotReader");
-    const plot = await readPlot(f);
+    const plot = await readPlot(f, page);
     if (plot.fixtures.length) return { rows: fromTable(fixtureRows(plot.fixtures)), types: [] };
     const { readTable } = await import("./labels");
     return { rows: fromTable(await readTable(f)), types: [] };
