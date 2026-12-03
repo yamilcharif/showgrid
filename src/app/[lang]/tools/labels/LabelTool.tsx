@@ -100,6 +100,7 @@ export function LabelTool() {
       template: fixture ? "fixture" : "general",
       fx: fx ?? undefined,
       colorBy: fixture ? fx!.pos : -1,
+      colorBy2: -1,
     });
     setError("");
   };
@@ -558,6 +559,21 @@ export function LabelTool() {
                   {colName(i)}
                 </option>
               ))}
+            </select>
+          </label>
+        )}
+        {width > 1 && s.colorBy >= 0 && (
+          <label className="field">
+            <span>{t.colorBy2}</span>
+            <select value={s.colorBy2 ?? -1} onChange={(e) => set({ colorBy2: Number(e.target.value) })}>
+              <option value={-1}>{t.colorBy2None}</option>
+              {Array.from({ length: width }, (_, i) => i)
+                .filter((i) => i !== s.colorBy)
+                .map((i) => (
+                  <option key={i} value={i}>
+                    {colName(i)}
+                  </option>
+                ))}
             </select>
           </label>
         )}

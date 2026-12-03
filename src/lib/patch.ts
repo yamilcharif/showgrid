@@ -52,6 +52,8 @@ export interface PatchSettings {
   pad: boolean;
   /** stickers colored by position (for white paper); off = black on colored label paper */
   fill: boolean;
+  /** a color set on one fixture goes to its whole position (the default); off, each fixture keeps its own */
+  colorByPosition?: boolean;
   /** report pages: one per fixture type, or one per console group (keeping the console's structure) */
   reportBy?: "type" | "group";
 }

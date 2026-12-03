@@ -25,6 +25,9 @@ export const PAPER = { letter: { w: 8.5, h: 11 }, a4: { w: 210 * MM, h: 297 * MM
 
 export const SHEETS: Sheet[] = [
   { id: "5160", name: "Avery 5160 · 2⅝ × 1 in · 30", paper: "letter", w: 2.625, h: 1, top: 0.5, left: 0.1875, gapX: 0.125, gapY: 0, cols: 3, rows: 10 },
+  { id: "5161", name: "Avery 5161 · 4 × 1 in · 20", paper: "letter", w: 4, h: 1, top: 0.5, left: 0.15625, gapX: 0.1875, gapY: 0, cols: 2, rows: 10 },
+  { id: "5162", name: "Avery 5162 · 4 × 1⅓ in · 14", paper: "letter", w: 4, h: 4 / 3, top: 5 / 6, left: 0.15625, gapX: 0.1875, gapY: 0, cols: 2, rows: 7 },
+  { id: "5159", name: "Avery 5159 · 4 × 1½ in · 14", paper: "letter", w: 4, h: 1.5, top: 0.25, left: 0.15625, gapX: 0.1875, gapY: 0, cols: 2, rows: 7 },
   { id: "5163", name: "Avery 5163 · 4 × 2 in · 10", paper: "letter", w: 4, h: 2, top: 0.5, left: 0.15625, gapX: 0.1875, gapY: 0, cols: 2, rows: 5 },
   { id: "5164", name: "Avery 5164 · 4 × 3⅓ in · 6", paper: "letter", w: 4, h: 10 / 3, top: 0.5, left: 0.15625, gapX: 0.1875, gapY: 0, cols: 2, rows: 3 },
   { id: "5167", name: "Avery 5167 · 1¾ × ½ in · 80", paper: "letter", w: 1.75, h: 0.5, top: 0.5, left: 0.28125, gapX: 0.3125, gapY: 0, cols: 4, rows: 20 },
@@ -123,6 +126,8 @@ export interface LabelSettings {
   band: Band;
   /** column whose values pick the band color, or -1 for one color */
   colorBy: number;
+  /** a second column, so the color follows both: FLOOR · Ayrton Bora and FLOOR · GLP JDC get their own; -1 for none */
+  colorBy2?: number;
   align: "left" | "center";
   logo: string | null;
   logoSide: LabelSide;
@@ -222,10 +227,10 @@ export function inkFor(bg: string) {
 /** Every label to print, in order: one per row (or per copy), with its lines and band color. */
 export function buildLabels(s: LabelSettings): Label[] {
   const body = s.headers ? s.rows.slice(1) : s.rows;
-  const values = s.colorBy >= 0 ? [...new Set(body.map((r) => r[s.colorBy] ?? ""))] : [];
+  const values = s.colorBy >= 0 ? [...new Set(body.map((r) => colorValue(s, r)))] : [];
   const out: Label[] = [];
   body.forEach((r, i) => {
-    const v = r[s.colorBy] ?? "";
+    const v = colorValue(s, r);
     const band = s.colorBy >= 0 ? s.valueColors?.[v] ?? BAND_COLORS[values.indexOf(v) % BAND_COLORS.length] : s.accent;
     const n = s.qtyCol >= 0 ? Math.max(0, Math.min(500, Math.round(Number(String(r[s.qtyCol]).replace(/[^\d.]/g, "")) || 0))) : s.copies;
     if (s.template === "fixture") {
@@ -250,10 +255,19 @@ export function sheetOf(s: LabelSettings): Sheet {
   return s.sheetId === "custom" ? customSheet(s.custom) : SHEETS.find((x) => x.id === s.sheetId) ?? SHEETS[1];
 }
 
-/** The values of the color-by column, each with the color its labels get. */
+/** What a row's color follows: its color-by column, and the second one when there is one ("FLOOR · Ayrton Bora"). */
+export function colorValue(s: LabelSettings, r: string[]) {
+  const a = (r[s.colorBy] ?? "").trim();
+  const by2 = s.colorBy2 ?? -1;
+  if (by2 < 0 || by2 === s.colorBy) return a;
+  const b = (r[by2] ?? "").trim();
+  return a && b ? `${a} · ${b}` : a || b;
+}
+
+/** The values of the color-by column(s), each with the color its labels get. */
 export function colorKey(s: LabelSettings): { value: string; color: string }[] {
   if (s.colorBy < 0) return [];
   const body = s.headers ? s.rows.slice(1) : s.rows;
-  const values = [...new Set(body.map((r) => r[s.colorBy] ?? ""))];
+  const values = [...new Set(body.map((r) => colorValue(s, r)))];
   return values.map((value, i) => ({ value, color: s.valueColors?.[value] ?? BAND_COLORS[i % BAND_COLORS.length] }));
 }

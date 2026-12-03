@@ -158,8 +158,8 @@ export function PatchTool() {
   const edit = (key: string, k: Field, v: string) =>
     setS((x) => {
       const on = sel.has(key) && sel.size > 1 && MULTI.includes(k) ? sel : new Set([key]);
-      // a position's color is the same on all its fixtures
-      if (k === "color") {
+      // a position's color is the same on all its fixtures, unless each fixture keeps its own
+      if (k === "color" && x.colorByPosition !== false) {
         const poss = new Set(x.rows.filter((r) => on.has(r.key)).map((r) => r.pos).filter(Boolean));
         return { ...x, rows: x.rows.map((r) => (on.has(r.key) || (r.pos && poss.has(r.pos)) ? { ...r, color: v } : r)) };
       }
@@ -172,7 +172,7 @@ export function PatchTool() {
   const applyBulk = (k: "pos" | "color" | "type" | "mode") => {
     const v = bulk[k].trim();
     setS((x) => {
-      const color = k === "color" ? new Set(x.rows.filter((r) => sel.has(r.key)).map((r) => r.pos).filter(Boolean)) : null;
+      const color = k === "color" && x.colorByPosition !== false ? new Set(x.rows.filter((r) => sel.has(r.key)).map((r) => r.pos).filter(Boolean)) : null;
       return {
         ...x,
         rows: x.rows.map((r) => {
@@ -479,7 +479,14 @@ export function PatchTool() {
                         ))}
                   </select>
                 ) : (
-                  <input value={bulk[k]} placeholder={label} aria-label={label} list={list} onChange={(e) => setBulk({ ...bulk, [k]: e.target.value })} />
+                  <>
+                    {k === "color" && (
+                      <label className="ptc-swatch ptc-swatch-lg" style={{ background: colorHex(bulk.color) ?? "transparent" }} title={t.pickColor}>
+                        <input type="color" value={colorHex(bulk.color) ?? "#ffffff"} aria-label={t.pickColor} onChange={(e) => setBulk({ ...bulk, color: e.target.value })} />
+                      </label>
+                    )}
+                    <input value={bulk[k]} placeholder={label} aria-label={label} list={list} onChange={(e) => setBulk({ ...bulk, [k]: e.target.value })} />
+                  </>
                 )}
                 <button className="btn sm">{t.apply}</button>
               </form>
@@ -624,8 +631,11 @@ export function PatchTool() {
                         if (k === "color") {
                           const hex = colorHex(r.color);
                           return (
-                            <td key={k} className="ptc-c-color" title={t.colorHint}>
-                              <span className="ptc-swatch" style={{ background: hex ?? "transparent" }} />
+                            <td key={k} className="ptc-c-color" title={s.colorByPosition === false ? t.colorHintOwn : t.colorHint}>
+                              {/* any color: the swatch opens the picker */}
+                              <label className="ptc-swatch" style={{ background: hex ?? "transparent" }} title={t.pickColor}>
+                                <input type="color" value={hex ?? "#ffffff"} aria-label={t.pickColor} onChange={(e) => edit(r.key, "color", e.target.value)} />
+                              </label>
                               <input {...common} list="ptc-color-list" />
                             </td>
                           );
@@ -927,6 +937,10 @@ export function PatchTool() {
             <label className="pat-check">
               <input type="checkbox" checked={s.fill} onChange={(e) => set({ fill: e.target.checked })} />
               {t.fill}
+            </label>
+            <label className="pat-check">
+              <input type="checkbox" checked={s.colorByPosition !== false} onChange={(e) => set({ colorByPosition: e.target.checked })} />
+              {t.colorByPosition}
             </label>
             <p className="muted small">{t.stickersNote}</p>
             <div className="pat-two">

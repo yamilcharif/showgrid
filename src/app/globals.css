@@ -1227,7 +1227,10 @@ a.co:hover { text-decoration-color: currentColor; }
 .ptc-grid .ptc-c-notes input { min-width: 140px; }
 .ptc-grid .ptc-c-color { display: flex; align-items: center; gap: 4px; padding-left: 6px; }
 .ptc-grid .ptc-c-color input { min-width: 80px; width: 90px; }
-.ptc-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); }
+.ptc-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); position: relative; cursor: pointer; overflow: hidden; }
+.ptc-swatch input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.ptc-swatch-lg { width: 30px; height: 30px; border-radius: 6px; align-self: center; }
+.ptc-swatch:focus-within { outline: 2px solid var(--tally); outline-offset: 1px; }
 .ptc-sort { all: unset; cursor: pointer; font-weight: 700; white-space: nowrap; }
 .ptc-sort:hover, .ptc-sort:focus-visible { color: var(--tally); }
 .ptc-tip { margin: -4px 0 0; }
