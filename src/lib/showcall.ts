@@ -230,7 +230,10 @@ export function cuesFromRows(rows: string[][], s: ShowCall, song: string): Cue[]
   const hasHead = ti >= 0;
   const out: Cue[] = [];
   for (const r of hasHead ? rows.slice(1) : rows) {
-    const cells = r.map((c) => c.trim());
+    let cells = r.map((c) => c.trim());
+    // a pasted line with single spaces ("00:01:02:15 Pyro 3") comes as one cell: split off its leading timecode
+    const lone = !hasHead && cells.length === 1 ? cells[0].match(/^(\S+)\s+(.+)$/) : null;
+    if (lone && parseTc(lone[1], s.fps) != null) cells = [lone[1], lone[2]];
     let t: number | null = null;
     let tCell = ti;
     if (hasHead) t = parseTc(cells[ti] ?? "", s.fps);

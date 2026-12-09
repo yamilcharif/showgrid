@@ -1387,6 +1387,7 @@ export const en = {
     importing: "Importing…",
     imported: "{n} cues imported.",
     errImport: "We didn't find cues in the file.",
+    errPaste: "We didn't find cues. Put each cue on its own line: the timecode, then the cue name.",
     ma3Title: "{n} grandMA3 timecode pools",
     ma3Hint: "Pick the tracks to bring in. ★ are each moment's sections (the Master track): INTRO, VERSE, CHORUS… Each pool goes to the moment of its name.",
     ma3Kinds: { cue: "Cue changes (Go+, Goto)", hit: "Hits (Temp, Flash)", onoff: "On / Off" },

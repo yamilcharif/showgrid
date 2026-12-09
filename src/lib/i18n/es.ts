@@ -1386,6 +1386,7 @@ export const es: Dict = {
     importing: "Importando…",
     imported: "{n} cues importados.",
     errImport: "No encontramos cues en el archivo.",
+    errPaste: "No encontramos cues. Pon cada cue en su línea: el timecode y después el nombre del cue.",
     ma3Title: "{n} timecode pools de grandMA3",
     ma3Hint: "Elige qué tracks traer. ★ son las secciones de cada momento (el track Master): INTRO, EMPIEZA, CORO… Cada pool va al momento de su nombre.",
     ma3Kinds: { cue: "Cambios de cue (Go+, Goto)", hit: "Golpes (Temp, Flash)", onoff: "On / Off" },

@@ -69,6 +69,7 @@ export function ShowCallTool() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState("");
   const [paste, setPaste] = useState("");
+  const [pasteErr, setPasteErr] = useState(false);
   const [ma3, setMa3] = useState<{ songs: Ma3Song[]; pick: Ma3Pick } | null>(null);
   const [fired, setFired] = useState<{ id: string; role: string } | null>(null);
   const [, setVoicesTick] = useState(0);
@@ -826,20 +827,23 @@ export function ShowCallTool() {
             {!cues.length && (
               <details open>
                 <summary>{t.pasteCues}</summary>
-                <textarea className="lab-paste" rows={4} placeholder={t.pastePlaceholder} value={paste} onChange={(e) => setPaste(e.target.value)} />
+                <textarea className="lab-paste" rows={4} placeholder={t.pastePlaceholder} value={paste} onChange={(e) => (setPaste(e.target.value), setPasteErr(false))} />
                 <button
                   type="button"
                   className="btn sm"
                   disabled={!paste.trim() || !song}
                   onClick={() => {
                     const found = cuesFromRows(parseTable(paste), s, song!.id);
-                    if (!found.length) return setMsg({ ok: false, text: t.errImport });
+                    // the error goes right here: the sidebar message is out of sight from the cue list
+                    if (!found.length) return setPasteErr(true);
                     setS((x) => ({ ...x, cues: [...x.cues, ...found] }));
                     setPaste("");
+                    setPasteErr(false);
                   }}
                 >
                   {t.usePaste}
                 </button>
+                {pasteErr && <p className="auth-err small">{t.errPaste}</p>}
               </details>
             )}
             <div className="sc-rows">
