@@ -1442,3 +1442,14 @@ body { overflow-x: clip; }
 .sc-songs li, .pat-mine li { flex-wrap: wrap; }
 .sc-songs .confirm-ask, .pat-lib-acts:has(.confirm-ask) { flex-basis: 100%; padding: 4px 0; }
 .pat-lib-acts:has(.confirm-ask) { flex-wrap: wrap; }
+
+/* Patch: live preview of the stickers and report PDFs */
+.ptc-preview { display: grid; gap: 10px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.ptc-preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ptc-preview-bar h3 { margin: 0; }
+.ptc-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ptc-seg button { all: unset; cursor: pointer; padding: 6px 12px; font-size: 13.5px; }
+.ptc-seg button.on { background: var(--ink); color: var(--surface); font-weight: 700; }
+.ptc-pages { display: inline-flex; align-items: center; gap: 6px; }
+.ptc-preview-page { background: var(--surface-2); border-radius: var(--r); padding: 12px; display: flex; justify-content: center; }
+.ptc-preview-page canvas { width: 100%; max-width: 760px; height: auto; background: #fff; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); }

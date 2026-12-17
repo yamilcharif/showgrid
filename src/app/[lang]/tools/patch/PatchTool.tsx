@@ -314,6 +314,56 @@ export function PatchTool() {
   const base = (s.show || project?.name || "patch").replace(/[\\/:*?"<>|]+/g, "-").trim();
   const paperText = (c: string) => (c ? fmt(t.paperColor, { c }) : t.noColor);
 
+  // ---------- preview: the real PDF's pages, drawn on the page while you edit ----------
+  const [pv, setPv] = useState<"stickers" | "report">("stickers");
+  const [pvPage, setPvPage] = useState(0);
+  const [pvPages, setPvPages] = useState(0);
+  const [pvBusy, setPvBusy] = useState(false);
+  const pvCanvas = useRef<HTMLCanvasElement>(null);
+  const { paperColor, noColor } = t;
+  useEffect(() => {
+    if (!s.rows.length) return;
+    let dead = false;
+    const id = setTimeout(async () => {
+      setPvBusy(true);
+      try {
+        const paper = (c: string) => (c ? fmt(paperColor, { c }) : noColor);
+        const buf = pv === "report" ? await patchReportPdf(s) : await stickersPdf(s, s.rows, paper);
+        const { getDocumentProxy } = await import("unpdf");
+        const doc = await getDocumentProxy(new Uint8Array(buf));
+        if (dead) return;
+        setPvPages(doc.numPages);
+        const page = await doc.getPage(Math.min(pvPage, doc.numPages - 1) + 1);
+        const c = pvCanvas.current;
+        if (!c || dead) return;
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(3, ((c.parentElement?.clientWidth || 600) * (window.devicePixelRatio || 1)) / base.width) });
+        const draw = document.createElement("canvas");
+        draw.width = Math.floor(viewport.width);
+        draw.height = Math.floor(viewport.height);
+        const ctx = draw.getContext("2d")!;
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, draw.width, draw.height);
+        await page.render({ canvasContext: ctx, viewport, canvas: draw } as never).promise;
+        if (dead) return;
+        // swap in the finished page at once, so it never flickers while typing
+        c.width = draw.width;
+        c.height = draw.height;
+        c.getContext("2d")!.drawImage(draw, 0, 0);
+      } catch {
+        // a half-typed setting can fail to draw; the next change redraws
+      } finally {
+        if (!dead) setPvBusy(false);
+      }
+    }, 450);
+    return () => {
+      dead = true;
+      clearTimeout(id);
+    };
+  }, [s, pv, pvPage, paperColor, noColor]);
+  const pvLast = Math.max(0, pvPages - 1);
+  const pvAt = Math.min(pvPage, pvLast);
+
   const modesFor = (r: PatchRow) => typeFor(s.types, r.type)?.modes ?? [];
   // the modes the chosen fixtures' GDTF types have (each once)
   const bulkModes = [...new Map(chosen.flatMap((r) => modesFor(r)).map((m) => [m.name, m])).values()];
@@ -965,6 +1015,43 @@ export function PatchTool() {
           </div>
         </div>
         {ask && !signedIn && <AccountNeeded />}
+        {s.rows.length > 0 && (
+          <div className="ptc-preview">
+            <div className="ptc-preview-bar">
+              <h3>{t.previewTitle}</h3>
+              <div className="ptc-seg" role="tablist">
+                {(["stickers", "report"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={pv === k}
+                    className={pv === k ? "on" : undefined}
+                    onClick={() => {
+                      setPv(k);
+                      setPvPage(0);
+                    }}
+                  >
+                    {k === "stickers" ? t.stickers : t.report}
+                  </button>
+                ))}
+              </div>
+              <div className="ptc-pages">
+                <button type="button" className="btn sm" disabled={pvAt <= 0} aria-label={t.prevPage} onClick={() => setPvPage(pvAt - 1)}>
+                  ‹
+                </button>
+                <span className="small">{fmt(t.pageOf, { n: pvAt + 1, of: Math.max(1, pvPages) })}</span>
+                <button type="button" className="btn sm" disabled={pvAt >= pvLast} aria-label={t.nextPage} onClick={() => setPvPage(pvAt + 1)}>
+                  ›
+                </button>
+              </div>
+              {pvBusy && <span className="muted small">{t.previewing}</span>}
+            </div>
+            <div className="ptc-preview-page">
+              <canvas ref={pvCanvas} aria-label={t.previewTitle} />
+            </div>
+          </div>
+        )}
         <p className="muted small">
           <Link href="/tools/labels">{t.labelsLink}</Link>
         </p>
