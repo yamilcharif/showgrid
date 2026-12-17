@@ -7,6 +7,7 @@ import { useApp } from "@/components/AppState";
 import { useI18n } from "@/components/I18n";
 import { useListings } from "@/components/Listings";
 import { setCurrentProject, useCurrentProject, type ToolKey } from "@/components/Projects";
+import { saveBlob } from "@/components/ToolFiles";
 import { fmt } from "@/lib/i18n/config";
 import { projectZip, safeName, type ProjectData } from "@/lib/projectExport";
 import { estimateRider, quoteRider, type RentalMode } from "@/lib/rider";
@@ -36,6 +37,9 @@ export function ProjectsPanel() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  // rename and delete happen right in the row (no window.prompt / confirm: they are blocked in app wrappers)
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     // only the keys of each part, not the parts themselves: the list stays light
@@ -77,8 +81,9 @@ export function ProjectsPanel() {
     load();
   };
 
-  const rename = async (r: Row) => {
-    const n = window.prompt(t.rename, r.name)?.trim();
+  const rename = async (r: Row, name: string) => {
+    const n = name.trim();
+    setEditing(null);
     if (!n || n === r.name) return;
     await createClient().from("projects").update({ name: n }).eq("id", r.id);
     if (current?.id === r.id) setCurrentProject({ id: r.id, name: n });
@@ -86,7 +91,7 @@ export function ProjectsPanel() {
   };
 
   const remove = async (r: Row) => {
-    if (!window.confirm(fmt(t.confirmRemove, { name: r.name }))) return;
+    setRemoving(null);
     await createClient().from("projects").delete().eq("id", r.id);
     if (current?.id === r.id) setCurrentProject(null);
     load();
@@ -109,11 +114,7 @@ export function ProjectsPanel() {
       }
       const date = new Date().toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
       const zip = await projectZip(data.name, pd, T, { date, riderEstimate });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([zip as BlobPart], { type: "application/zip" }));
-      a.download = `${safeName(data.name)}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      saveBlob(new Blob([zip as BlobPart], { type: "application/zip" }), `${safeName(data.name)}.zip`);
     } catch {
       setError(t.downloadError);
     } finally {
@@ -158,7 +159,32 @@ export function ProjectsPanel() {
               return (
                 <li key={r.id} className={open ? "open" : undefined}>
                   <div className="pl-main">
-                    <strong>{r.name}</strong>
+                    {editing?.id === r.id ? (
+                      <form
+                        className="projects-new"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          rename(r, editing.name);
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          value={editing.name}
+                          maxLength={120}
+                          aria-label={t.rename}
+                          onChange={(e) => setEditing({ id: r.id, name: e.target.value })}
+                          onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                        />
+                        <button className="btn sm primary" disabled={!editing.name.trim()}>
+                          {t.renameSave}
+                        </button>
+                        <button type="button" className="btn sm" onClick={() => setEditing(null)}>
+                          {t.cancel}
+                        </button>
+                      </form>
+                    ) : (
+                      <strong>{r.name}</strong>
+                    )}
                     <span className="muted small">
                       {fmt(t.updated, { date: new Date(r.updated_at).toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" }) })}
                     </span>
@@ -183,12 +209,40 @@ export function ProjectsPanel() {
                     <button type="button" className="btn sm primary" disabled={busy === r.id || !r.parts.length} onClick={() => download(r)}>
                       {busy === r.id ? t.downloading : `↓ ${t.download}`}
                     </button>
-                    <button type="button" className="link small" onClick={() => rename(r)}>
-                      {t.rename}
-                    </button>
-                    <button type="button" className="link small" onClick={() => remove(r)}>
-                      {t.remove}
-                    </button>
+                    {removing === r.id ? (
+                      <>
+                        <span className="small">{fmt(t.confirmRemove, { name: r.name })}</span>
+                        <button type="button" className="btn sm primary" onClick={() => remove(r)}>
+                          {t.removeYes}
+                        </button>
+                        <button type="button" className="btn sm" onClick={() => setRemoving(null)}>
+                          {t.cancel}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="link small"
+                          onClick={() => {
+                            setRemoving(null);
+                            setEditing({ id: r.id, name: r.name });
+                          }}
+                        >
+                          {t.rename}
+                        </button>
+                        <button
+                          type="button"
+                          className="link small"
+                          onClick={() => {
+                            setEditing(null);
+                            setRemoving(r.id);
+                          }}
+                        >
+                          {t.remove}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </li>
               );

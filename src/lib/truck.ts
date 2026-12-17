@@ -263,7 +263,40 @@ export interface TruckPlan {
   logo?: string | null;
   /** departments: lighting, audio, video, rigging… each with its color */
   groups?: Group[];
+  /**
+   * Every truck of the tour (Truck 1, Truck 2…), sharing the case list. `truck` and `placed` above are the one open in
+   * the planner, kept live; its entry here (at `cur`) is refreshed when another truck is opened. Missing on one-truck plans.
+   */
+  fleet?: FleetTruck[];
+  cur?: number;
+  /** printing one truck of several: its name ("Truck 2"), shown on the plan and the labels */
+  truckLabel?: string;
 }
+
+export interface FleetTruck {
+  id: string;
+  /** what the crew calls it; empty shows as "Truck 2" */
+  name: string;
+  truck: TruckSize;
+  placed: Placed[];
+}
+
+/** Every truck of the plan, the open one up to date. A plan without a fleet is one truck. */
+export function fleetOf(plan: TruckPlan): FleetTruck[] {
+  const list = plan.fleet?.length ? plan.fleet : [{ id: "t1", name: "", truck: plan.truck, placed: plan.placed }];
+  const cur = Math.min(Math.max(0, plan.cur ?? 0), list.length - 1);
+  return list.map((f, i) => (i === cur ? { ...f, truck: plan.truck, placed: plan.placed } : f));
+}
+
+/** The plan with another truck open in the planner. */
+export function openTruck(plan: TruckPlan, i: number): TruckPlan {
+  const fleet = fleetOf(plan);
+  const f = fleet[i];
+  return f ? { ...plan, fleet, cur: i, truck: f.truck, placed: f.placed } : plan;
+}
+
+/** A truck's name: the one typed, or "Truck 2". */
+export const truckName = (f: Pick<FleetTruck, "name">, i: number, word: string) => f.name.trim() || `${word} ${i + 1}`;
 
 /**
  * How many trucks of the plan's size the whole case list takes: by space, since cases never fill a truck (about 70% of
@@ -277,7 +310,10 @@ export function trucksNeeded(plan: TruckPlan) {
   const usable = Math.max(1, (truck.l * truck.w * truck.h - barLoss(truck)) * 0.7);
   const byVolume = Math.ceil(vol / usable);
   const byWeight = truck.payload ? Math.ceil(weight / truck.payload) : 0;
-  return { n: Math.max(cases ? 1 : 0, byVolume, byWeight), cases, size: truck.key, byWeight: byWeight > byVolume };
+  // trucks set up in the planner (Truck 1, Truck 2…) count as they are
+  const fleet = plan.fleet?.length ?? 0;
+  const n = fleet > 1 ? fleet : Math.max(cases ? 1 : 0, byVolume, byWeight);
+  return { n, cases, size: truck.key, byWeight: fleet <= 1 && byWeight > byVolume };
 }
 
 /** Case numbers: load order from the front, or counted from the doors (#1 comes out first). */

@@ -12,7 +12,7 @@ import { cuesCsv, type ShowCall } from "./showcall";
 import { fmtTc } from "./timecode";
 import { flightOf, roadMilesOf, routingCsv, totals, type Routing } from "./routing";
 import type { EstimateRow, RiderLine } from "./rider";
-import { caseNumbers, fmtLen, fmtWeight, footprint, groupSummary, position, stats, type TruckPlan } from "./truck";
+import { caseNumbers, fleetOf, fmtLen, fmtWeight, footprint, groupSummary, position, stats, truckName, type TruckPlan } from "./truck";
 
 export interface ProjectData {
   rider?: { lines: RiderLine[]; source: string; mode: string };
@@ -90,7 +90,7 @@ export async function truckPlanPdf(plan: TruckPlan, t: Dict["truck"], date: stri
   const feet = truck.key === "custom" ? Math.round(truck.l / 12) : truck.key;
 
   await putLogo(doc, plan.logo, 8.2, 0.3, 2.3, 0.7);
-  doc.setFont("helvetica", "bold").setFontSize(18).text(`${t.planTitle} · ${fmt(t.feet, { n: feet })}`, 0.5, 0.65);
+  doc.setFont("helvetica", "bold").setFontSize(18).text(`${t.planTitle} · ${plan.truckLabel ? `${plan.truckLabel} · ` : ""}${fmt(t.feet, { n: feet })}`, 0.5, 0.65);
   doc.setFont("helvetica", "normal").setFontSize(9).setTextColor("#555555");
   doc.text(
     `${t.inside}: ${len(truck.l)} × ${len(truck.w)} × ${len(truck.h)} · ${t.totalWeight}: ${fmtWeight(st.weight, metric)}${truck.payload ? ` / ${fmtWeight(truck.payload, metric)}` : ""} · ${t.floorUsed} ${Math.round(st.floor * 100)}% · ${t.volUsed} ${Math.round(st.volume * 100)}% · ${fmt(t.printed, { date })}`,
@@ -248,7 +248,7 @@ export async function truckLabelsPdf(plan: TruckPlan, t: Dict["truck"]) {
     doc.setFillColor(ty.color).rect(x + 0.01, y + 0.01, 0.5, H - 0.02, "F");
     const tx = x + 0.68;
     doc.setTextColor("#000000").setFont("helvetica", "bold").setFontSize(44).text(`#${num.get(p.uid)}`, tx, y + 0.75);
-    doc.setFontSize(8).setTextColor("#555555").text(fmt(t.feet, { n: feet }).toUpperCase(), x + W - 0.15, y + 0.4, { align: "right" });
+    doc.setFontSize(8).setTextColor("#555555").text(`${plan.truckLabel ? `${plan.truckLabel} · ` : ""}${fmt(t.feet, { n: feet })}`.toUpperCase(), x + W - 0.15, y + 0.4, { align: "right" });
     const group = plan.groups?.find((g) => g.id === ty.group);
     if (group) doc.setTextColor("#333333").setFontSize(9).text(group.name.toUpperCase(), tx, y + 0.95);
     doc.setTextColor("#000000").setFont("helvetica", "bold").setFontSize(16).text(doc.splitTextToSize(ty.name, W - 0.85).slice(0, 2), tx, y + 1.2);
@@ -521,7 +521,7 @@ export async function routingPdf(r: Routing, t: Dict["routing"], title: string, 
     const parts: [string, number][] = [
       [fmt(t.costMiles, { mi: g.mi.toLocaleString("en-US"), rate: `$${g.v.perMile.toFixed(2)}`, n: g.v.count }), g.miles],
       [fmt(t.costDrivers, { d: g.days, k: g.v.drivers * g.v.count, rate: usd(g.v.driverDay) }), g.drivers],
-      ...(g.v.dayRate > 0 ? [[fmt(t.costVehicle, { d: g.days, n: g.v.count, rate: usd(g.v.dayRate) }), g.vehicle] as [string, number]] : []),
+      ...(g.v.dayRate > 0 ? [[fmt(g.v.kind === "truck" ? t.costTruck : t.costVehicle, { d: g.days, n: g.v.count, rate: usd(g.v.dayRate) }), g.vehicle] as [string, number]] : []),
     ];
     for (const [label, v] of parts) {
       doc.setTextColor("#333333").text(label, left + 0.15, y);
@@ -551,9 +551,17 @@ export async function projectZip(
     (files[`${root}/${path}`] = typeof content === "string" ? strToU8(content) : content instanceof Uint8Array ? content : new Uint8Array(content));
 
   if (data.rider?.lines?.length) add(`Rider/${safeName((data.rider.source || "rider").replace(/\.[a-z0-9]+$/i, ""))}.csv`, riderCsv(data.rider.lines, opts.riderEstimate?.rows ?? null, opts.riderEstimate?.cur ?? "USD"));
-  if (data.truck?.placed?.length) {
-    add("Truck/truck-plan.pdf", await truckPlanPdf(data.truck, dict.truck, opts.date));
-    add("Truck/case-labels.pdf", await truckLabelsPdf(data.truck, dict.truck));
+  if (data.truck) {
+    // every loaded truck of the tour: Truck/Truck 2 - plan.pdf…
+    const fleet = fleetOf(data.truck);
+    for (const [i, f] of fleet.entries()) {
+      if (!f.placed?.length) continue;
+      const name = fleet.length > 1 ? truckName(f, i, dict.truck.truckWord) : "";
+      const one = { ...data.truck, truck: f.truck, placed: f.placed, fleet: undefined, cur: undefined, truckLabel: name || undefined };
+      const pre = name ? `Truck/${name.replace(/[\\/:*?"<>|]/g, "-")} - ` : "Truck/";
+      add(`${pre}truck-plan.pdf`, await truckPlanPdf(one, dict.truck, opts.date));
+      add(`${pre}case-labels.pdf`, await truckLabelsPdf(one, dict.truck));
+    }
   }
   if (data.pattern) {
     const png = await patternPng(data.pattern);

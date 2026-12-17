@@ -4,6 +4,7 @@ import { NumInput } from "@/components/NumInput";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountNeeded, useSignedIn } from "@/components/AccountGate";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { useT } from "@/components/I18n";
 import { shrinkImage } from "@/lib/image";
 import { ProjectBar, useToolState } from "@/components/Projects";
@@ -27,6 +28,9 @@ import {
   type CaseType,
   type Placed,
   caseNumbers,
+  fleetOf,
+  openTruck,
+  truckName,
   type TruckPlan as Saved,
 } from "@/lib/truck";
 import { GroupTable } from "./GroupTable";
@@ -42,12 +46,13 @@ const PAD = 14;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-const START: Saved = {
+/** The starting plan, its sample cases named in the page's language. */
+const startPlan = (names: readonly string[]): Saved => ({
   truck: TRUCKS[2],
-  types: CASE_PRESETS.slice(0, 3).map((p, i) => ({ ...p, id: uid(), qty: [8, 1, 6][i], color: CASE_COLORS[i] })),
+  types: CASE_PRESETS.slice(0, 3).map((p, i) => ({ ...p, name: names[i] ?? p.name, id: uid(), qty: [8, 1, 6][i], color: CASE_COLORS[i] })),
   placed: [],
   metric: false,
-};
+});
 
 interface Drag {
   /** moving a case already in the truck; null when it comes from the list */
@@ -68,9 +73,10 @@ export function TruckPlanner() {
   const { t: T, locale } = useI18n();
   const tf = T.files;
   // kept in the open project, or on this device
-  const { state, setState, project, saving } = useToolState("truck", STORE_KEY, START, (v) => {
+  const [start] = useState(() => startPlan(t.presetNames));
+  const { state, setState, project, saving } = useToolState("truck", STORE_KEY, start, (v) => {
     const saved = v as Saved;
-    return saved?.truck && Array.isArray(saved.types) && Array.isArray(saved.placed) ? saved : START;
+    return saved?.truck && Array.isArray(saved.types) && Array.isArray(saved.placed) ? saved : start;
   });
   const [sel, setSel] = useState<string | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -93,7 +99,6 @@ export function TruckPlanner() {
   const { truck, types, placed, metric } = state;
   const fromDoors = state.fromDoors ?? true;
   const typeMap = useMemo(() => new Map(types.map((ty) => [ty.id, ty])), [types]);
-
   // print what was asked for, then put the page back
   useEffect(() => {
     if (!printing) return;
@@ -112,8 +117,42 @@ export function TruckPlanner() {
   const update = useCallback((fn: (s: Saved) => Saved) => setState((s) => {
     const next = fn(s);
     const map = new Map(next.types.map((ty) => [ty.id, ty]));
-    return { ...next, placed: settle(next.placed.filter((p) => map.has(p.type)), map) };
+    // a case taken off the list leaves every truck
+    const fleet = next.fleet?.map((f) => (f.placed.some((p) => !map.has(p.type)) ? { ...f, placed: f.placed.filter((p) => map.has(p.type)) } : f));
+    return { ...next, ...(fleet ? { fleet } : {}), placed: settle(next.placed.filter((p) => map.has(p.type)), map) };
   }), [setState]);
+
+  // the tour's trucks: Truck 1, Truck 2… sharing one case list
+  const fleet = fleetOf(state);
+  const cur = Math.min(Math.max(0, state.cur ?? 0), fleet.length - 1);
+  const curName = truckName(fleet[cur], cur, t.truckWord);
+  const [removing, setRemoving] = useState(false);
+  const pickTruck = (i: number) => {
+    setSel(null);
+    setRemoving(false);
+    update((s) => openTruck(s, i));
+  };
+  const addTruck = () => {
+    setSel(null);
+    setRemoving(false);
+    update((s) => {
+      const list = fleetOf(s);
+      // same size as the open one, empty
+      const next = [...list, { id: uid(), name: "", truck: s.truck, placed: [] }];
+      return openTruck({ ...s, fleet: next }, next.length - 1);
+    });
+  };
+  const removeTruck = () => {
+    setSel(null);
+    setRemoving(false);
+    update((s) => {
+      const list = fleetOf(s);
+      if (list.length < 2) return s;
+      const i = Math.min(Math.max(0, s.cur ?? 0), list.length - 1);
+      const next = list.filter((_, j) => j !== i);
+      return openTruck({ ...s, fleet: next, cur: 0 }, Math.max(0, i - 1));
+    });
+  };
 
   const len = (n: number) => fmtLen(n, metric);
   // inputs show inches or centimetres; the plan is kept in inches
@@ -242,7 +281,9 @@ export function TruckPlanner() {
   // ---------- derived ----------
 
   const shown = drag?.uid ? placed.filter((p) => p.uid !== drag.uid) : placed;
-  const left = types.map((ty) => ({ ty, n: Math.max(0, ty.qty - placed.filter((p) => p.type === ty.id).length) }));
+  // a case loaded in any truck is no longer left to load
+  const loadedAll = fleet.flatMap((f) => f.placed);
+  const left = types.map((ty) => ({ ty, n: Math.max(0, ty.qty - loadedAll.filter((p) => p.type === ty.id).length) }));
   const st = stats(truck, placed, typeMap);
   const ghost = (() => {
     if (!drag) return null;
@@ -274,7 +315,7 @@ export function TruckPlanner() {
       <ProjectBar project={project} saving={saving} />
       <ToolFiles
         tool="truck"
-        name={`${project?.name ?? t.planTitle} · ${truck.key === "custom" ? Math.round(truck.l / 12) : truck.key}'`}
+        name={fleet.length > 1 ? `${project?.name ?? t.planTitle} · ${fmt(t.nTrucks, { n: fleet.length })}` : `${project?.name ?? t.planTitle} · ${truck.key === "custom" ? Math.round(truck.l / 12) : truck.key}'`}
         data={state}
         onOpen={(v) => {
           const saved = v as Saved;
@@ -282,22 +323,78 @@ export function TruckPlanner() {
         }}
         downloadLabel={tf.truckPdf}
         download={
-          placed.length
+          loadedAll.length
             ? async () => {
-                // the plan and the case labels, together
+                // the plan and the case labels of every loaded truck, together
                 const [{ truckPlanPdf, truckLabelsPdf, safeName }, { zipSync }] = await Promise.all([import("@/lib/projectExport"), import("fflate")]);
                 const date = new Date().toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
-                const base = safeName(`${project?.name ?? t.planTitle} ${truck.key}'`);
-                const zip = zipSync({
-                  [`${base} - plan.pdf`]: new Uint8Array(await truckPlanPdf(state, t, date)),
-                  [`${base} - case labels.pdf`]: new Uint8Array(await truckLabelsPdf(state, t)),
-                });
+                const files: Record<string, Uint8Array> = {};
+                for (const [i, f] of fleet.entries()) {
+                  if (!f.placed.length) continue;
+                  const one = { ...state, truck: f.truck, placed: f.placed, fleet: undefined, cur: undefined, truckLabel: fleet.length > 1 ? truckName(f, i, t.truckWord) : undefined };
+                  const base = safeName(fleet.length > 1 ? `${project?.name ?? t.planTitle} ${truckName(f, i, t.truckWord)}` : `${project?.name ?? t.planTitle} ${f.truck.key}'`);
+                  files[`${base} - plan.pdf`] = new Uint8Array(await truckPlanPdf(one, t, date));
+                  files[`${base} - case labels.pdf`] = new Uint8Array(await truckLabelsPdf(one, t));
+                }
+                const base = safeName(`${project?.name ?? t.planTitle}${fleet.length > 1 ? "" : ` ${truck.key}'`}`);
+                const zip = zipSync(files);
                 return { blob: new Blob([zip as BlobPart], { type: "application/zip" }), name: `${base}.zip` };
               }
             : undefined
         }
       />
       <aside className="auth-form truck-side">
+        <div className="field truck-fleet">
+          <span>{t.trucks}</span>
+          <div className="truck-tabs" role="tablist" aria-label={t.trucks}>
+            {fleet.map((f, i) => (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={i === cur}
+                className={i === cur ? "on" : undefined}
+                onClick={() => i !== cur && pickTruck(i)}
+              >
+                🚛 {truckName(f, i, t.truckWord)}
+                {f.placed.length > 0 && <span className="muted num"> · {f.placed.length}</span>}
+              </button>
+            ))}
+            <button type="button" className="truck-add" onClick={addTruck}>
+              {t.addTruck}
+            </button>
+          </div>
+          {fleet.length > 1 && (
+            <div className="truck-name">
+              <input
+                value={fleet[cur].name}
+                maxLength={40}
+                placeholder={`${t.truckWord} ${cur + 1}`}
+                aria-label={t.truckName}
+                onChange={(e) =>
+                  update((s) => {
+                    const list = fleetOf(s);
+                    return { ...s, fleet: list.map((f, j) => (j === cur ? { ...f, name: e.target.value } : f)) };
+                  })
+                }
+              />
+              {removing ? (
+                <>
+                  <button type="button" className="btn sm danger" onClick={removeTruck}>
+                    {fmt(t.removeTruckSure, { name: curName })}
+                  </button>
+                  <button type="button" className="link small" onClick={() => setRemoving(false)}>
+                    {t.cancel}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="link small" onClick={() => (placed.length ? setRemoving(true) : removeTruck())}>
+                  {t.removeTruck}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         <div className="field">
           <label htmlFor="truckSize">{t.truck}</label>
           <div className="seg" role="radiogroup" id="truckSize">
@@ -530,14 +627,15 @@ export function TruckPlanner() {
             value=""
             aria-label={t.preset}
             onChange={(e) => {
-              const p = CASE_PRESETS[Number(e.target.value)];
-              if (p) update((s) => ({ ...s, types: [...s.types, { ...p, id: uid(), qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }));
+              const i = Number(e.target.value);
+              const p = CASE_PRESETS[i];
+              if (p) update((s) => ({ ...s, types: [...s.types, { ...p, name: t.presetNames[i] ?? p.name, id: uid(), qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }));
             }}
           >
             <option value="">{t.preset}</option>
             {CASE_PRESETS.map((p, i) => (
               <option key={p.name} value={i}>
-                {p.name} · {len(p.l)} × {len(p.w)} × {len(p.h)}
+                {t.presetNames[i] ?? p.name} · {len(p.l)} × {len(p.w)} × {len(p.h)}
               </option>
             ))}
           </select>
@@ -567,14 +665,9 @@ export function TruckPlanner() {
           </div>
           {st.over > 0 && <div className="bad">{fmt(t.overPayload, { n: fmtWeight(st.over, metric) })}</div>}
           {st.tooTall > 0 && <div className="bad">{plural(st.tooTall, t.tooTall)}</div>}
-          <button
-            type="button"
-            className="link small"
-            disabled={!placed.length}
-            onClick={() => window.confirm(t.confirmClear) && update((s) => ({ ...s, placed: [] }))}
-          >
+          <ConfirmButton className="link small" disabled={!placed.length} ask={t.confirmClear} onConfirm={() => update((s) => ({ ...s, placed: [] }))}>
             {t.clear}
-          </button>
+          </ConfirmButton>
         </div>
 
         {(state.groups?.length ?? 0) > 0 && placed.length > 0 && <GroupTable plan={state} t={t} metric={metric} />}
@@ -734,7 +827,7 @@ export function TruckPlanner() {
         <h2 className="truck-3d-title">{t.view3d}</h2>
         <Truck3D truck={truck} boxes={boxes3d} hint={t.orbit} reset={t.resetView} shotRef={shotRef} />
         {printing && (
-          <TruckPrint mode={printing.mode} truck={truck} placed={placed} types={typeMap} metric={metric} fromDoors={fromDoors} shot={printing.shot} logo={state.logo ?? null} groups={state.groups ?? []} />
+          <TruckPrint mode={printing.mode} label={fleet.length > 1 ? curName : undefined} truck={truck} placed={placed} types={typeMap} metric={metric} fromDoors={fromDoors} shot={printing.shot} logo={state.logo ?? null} groups={state.groups ?? []} />
         )}
       </section>
     </div>

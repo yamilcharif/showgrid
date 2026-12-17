@@ -15,8 +15,8 @@ export async function AccountLink() {
           {t.header.signIn}
         </Link>
         <Link className="btn join" href="/sign-in?new=1">
-          <span className="hide-sm">{t.header.join}</span>
-          <span className="show-sm">{t.header.joinShort}</span>
+          <span className="hide-md">{t.header.join}</span>
+          <span className="show-md">{t.header.joinShort}</span>
         </Link>
       </>
     );
@@ -26,8 +26,8 @@ export async function AccountLink() {
     <>
       {acc.profile && (
         <Link className="btn ghost-dark" href="/messages" aria-label={unread ? fmt(t.header.messagesUnread, { n: unread }) : t.header.messages}>
-          <span className="hide-sm">{t.header.messages}</span>
-          <span className="show-sm" aria-hidden="true">
+          <span className="hide-md">{t.header.messages}</span>
+          <span className="show-md" aria-hidden="true">
             ✉
           </span>
           {unread > 0 && <span className="badge num">{unread}</span>}

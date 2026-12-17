@@ -1022,6 +1022,7 @@ a.co:hover { text-decoration-color: currentColor; }
 .lab-plot p.small:first-child { font-weight: 700; }
 .lab-th { display: flex; align-items: center; }
 .lab-th button { padding: 0 8px; text-decoration: none; font-size: 15px; }
+.lab-grid th input.lab-fill { font-weight: 400; border-top: 1px solid var(--line); }
 .lab-preview .lab-drag { cursor: grab; touch-action: none; user-select: none; }
 .lab-preview .lab-drag:active { cursor: grabbing; }
 .lab-preview .lab-drag:hover { outline: 1px dashed currentColor; outline-offset: 2px; }
@@ -1192,6 +1193,7 @@ a.co:hover { text-decoration-color: currentColor; }
 .sc-song { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; text-align: left; background: none; border: 0; color: inherit; padding: 6px 0; cursor: pointer; font: inherit; }
 .sc-song .num { grid-row: 1 / 3; align-self: center; min-width: 1.6em; text-align: right; }
 .sc-song-name { font-weight: 600; overflow-wrap: anywhere; line-height: 1.25; }
+.sc-song-input { min-width: 0; width: 100%; font: inherit; font-weight: 600; font-size: 16px; padding: 4px 6px; border: 1px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .sc-song-act { flex: none; width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; font-size: 15px; }
 .sc-song-act:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
 .sc-song-act:disabled { opacity: 0.3; cursor: default; }
@@ -1225,7 +1227,10 @@ a.co:hover { text-decoration-color: currentColor; }
 .ptc-grid .ptc-c-notes input { min-width: 140px; }
 .ptc-grid .ptc-c-color { display: flex; align-items: center; gap: 4px; padding-left: 6px; }
 .ptc-grid .ptc-c-color input { min-width: 80px; width: 90px; }
-.ptc-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); }
+.ptc-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); position: relative; cursor: pointer; overflow: hidden; }
+.ptc-swatch input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.ptc-swatch-lg { width: 30px; height: 30px; border-radius: 6px; align-self: center; }
+.ptc-swatch:focus-within { outline: 2px solid var(--tally); outline-offset: 1px; }
 .ptc-sort { all: unset; cursor: pointer; font-weight: 700; white-space: nowrap; }
 .ptc-sort:hover, .ptc-sort:focus-visible { color: var(--tally); }
 .ptc-tip { margin: -4px 0 0; }
@@ -1346,7 +1351,7 @@ a.co:hover { text-decoration-color: currentColor; }
 .join-switch span { font-weight: 600; }
 .btn.join-btn { background: var(--accent-soft); border-color: var(--line); }
 /* the tagline wraps into a narrow column once the header also has the sign-up button */
-@media (max-width: 1080px) { .top .tagline { display: none; } }
+@media (max-width: 1280px) { .top .tagline { display: none; } }
 .top .tagline { white-space: nowrap; }
 /* small phones: the logo alone, so Sign in and Join both fit */
 @media (max-width: 420px) { .top .wordmark { display: none; } }
@@ -1403,3 +1408,37 @@ body { overflow-x: clip; }
 @media (max-width: 1000px) { .strip { --n: 4; } }
 @media (max-width: 760px) { .strip { --n: 3; } }
 @media (max-width: 520px) { .strip { --n: 2; } }
+
+/* top bar between phone and desktop width (big phones, phones sideways, tablets): Tools, Suggestions, Gear list and
+   Messages become icons, so Sign in / Join or the account menu always stays on screen at the right */
+.show-md { display: none; }
+@media (max-width: 1120px) {
+  .top nav .hide-md { display: none; }
+  .top nav .show-md { display: inline; }
+  .btn.acct { max-width: 180px; }
+}
+@media (max-width: 860px) { .btn.acct { max-width: 104px; } }
+@media (max-width: 640px) { .btn.acct { max-width: 120px; } }
+@media (max-width: 400px) { .btn.acct { max-width: 86px; } }
+
+/* truck pack: the tour's trucks (Truck 1, Truck 2…) as tabs over the truck settings */
+.truck-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.truck-tabs button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; padding: 7px 11px; border-radius: var(--r); cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.truck-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.truck-tabs button.on .muted { color: inherit; opacity: 0.75; }
+.truck-tabs .truck-add { background: transparent; border-style: dashed; }
+.truck-name { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.truck-name input { flex: 1 1 160px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; background: var(--surface-2); color: var(--ink); font: inherit; }
+.btn.danger { background: var(--tally); color: #fff; border-color: var(--tally); }
+/* wide screens: a long account name squeezes the tagline instead of pushing the menu off the bar */
+.top .brand { min-width: 0; }
+@media (min-width: 1121px) { .top nav { flex-shrink: 0; } }
+.top .tagline { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* inline "are you sure?" (ConfirmButton), in place of window.confirm */
+.confirm-ask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.confirm-ask .btn.sm { min-height: 32px; }
+/* in a row of small icons, the question takes its own line under the row */
+.sc-songs li, .pat-mine li { flex-wrap: wrap; }
+.sc-songs .confirm-ask, .pat-lib-acts:has(.confirm-ask) { flex-basis: 100%; padding: 4px 0; }
+.pat-lib-acts:has(.confirm-ask) { flex-wrap: wrap; }

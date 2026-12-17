@@ -26,14 +26,14 @@ export function Header({ account }: { account: ReactNode }) {
         <nav>
           <LanguageToggle />
           <Link className="btn ghost-dark" href="/tools" aria-label={t.header.tools}>
-            <span className="hide-sm">{t.header.tools}</span>
-            <span className="show-sm" aria-hidden="true">
+            <span className="hide-md">{t.header.tools}</span>
+            <span className="show-md" aria-hidden="true">
               🧰
             </span>
           </Link>
           <Link className="btn ghost-dark sugg-link" href="/suggestions" aria-label={t.header.suggestions}>
-            <span className="hide-sm">{t.header.suggestions}</span>
-            <span className="show-sm" aria-hidden="true">
+            <span className="hide-md">{t.header.suggestions}</span>
+            <span className="show-md" aria-hidden="true">
               💡
             </span>
           </Link>
@@ -44,7 +44,7 @@ export function Header({ account }: { account: ReactNode }) {
             aria-label={n ? fmt(t.header.gearListItems, { n }) : t.header.gearList}
           >
             <ListIcon />
-            <span className="hide-sm">{t.header.gearList}</span>
+            <span className="hide-md">{t.header.gearList}</span>
             {n > 0 && <span className="badge num">{n}</span>}
           </button>
           {account}

@@ -1,6 +1,7 @@
 "use client";
 
 import { NumInput } from "@/components/NumInput";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/components/I18n";
 import { ProjectBar, useToolState } from "@/components/Projects";
@@ -68,6 +69,7 @@ export function ShowCallTool() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState("");
   const [paste, setPaste] = useState("");
+  const [pasteErr, setPasteErr] = useState(false);
   const [ma3, setMa3] = useState<{ songs: Ma3Song[]; pick: Ma3Pick } | null>(null);
   const [fired, setFired] = useState<{ id: string; role: string } | null>(null);
   const [, setVoicesTick] = useState(0);
@@ -78,6 +80,13 @@ export function ShowCallTool() {
   const statusRef = useRef<HTMLSpanElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const setListRef = useRef<HTMLInputElement>(null);
+  // the moment whose name is being typed in its row (no window.prompt: it is blocked in app wrappers)
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const rename = (id: string, value: string) => {
+    const n = value.trim();
+    if (n) set({ songs: s.songs.map((y) => (y.id === id ? { ...y, name: n.slice(0, 120) } : y)) });
+    setRenaming(null);
+  };
 
   const song = s.songs.find((x) => x.id === s.current) ?? s.songs[0];
   const cues = useMemo(() => sortCues(s.cues.filter((c) => c.song === song?.id)), [s.cues, song?.id]);
@@ -223,13 +232,11 @@ export function ShowCallTool() {
 
   const firstMoment = () => ({ id: newId(), name: `${t.songWord} 1` });
   const clearSetList = () => {
-    if (!window.confirm(fmt(t.confirmClearSetList, { n: s.songs.length, c: s.cues.length }))) return;
     const first = firstMoment();
     set({ songs: [first], current: first.id, cues: [] });
     setSelected(null);
   };
   const startOver = () => {
-    if (!window.confirm(t.confirmStartOver)) return;
     const first = firstMoment();
     setS({ ...SHOWCALL_START, songs: [first], current: first.id });
     setSelected(null);
@@ -570,10 +577,9 @@ export function ShowCallTool() {
                   type="button"
                   className="btn sm"
                   onClick={() => {
-                    const name = window.prompt(t.songName, `${t.songWord} ${s.songs.length + 1}`)?.trim();
-                    if (!name) return;
                     const id = newId();
-                    set({ songs: [...s.songs, { id, name }], current: id });
+                    set({ songs: [...s.songs, { id, name: `${t.songWord} ${s.songs.length + 1}` }], current: id });
+                    setRenaming(id);
                   }}
                 >
                   + {t.addSong}
@@ -581,12 +587,12 @@ export function ShowCallTool() {
                 <button type="button" className="btn sm" disabled={!!busy} onClick={() => setListRef.current?.click()}>
                   📄 {t.setList}
                 </button>
-                <button type="button" className="link small sc-danger" onClick={clearSetList}>
+                <ConfirmButton className="link small sc-danger" ask={fmt(t.confirmClearSetList, { n: s.songs.length, c: s.cues.length })} onConfirm={clearSetList}>
                   {t.clearSetList}
-                </button>
-                <button type="button" className="link small sc-danger" onClick={startOver}>
+                </ConfirmButton>
+                <ConfirmButton className="link small sc-danger" ask={t.confirmStartOver} onConfirm={startOver}>
                   {t.startOver}
-                </button>
+                </ConfirmButton>
               </div>
             </div>
             <p className="muted small">{t.songsHint}</p>
@@ -595,30 +601,46 @@ export function ShowCallTool() {
                 const count = s.cues.filter((c) => c.song === x.id).length;
                 return (
                   <li key={x.id} className={x.id === song?.id ? "on" : undefined}>
-                    <button type="button" className="sc-song" onClick={() => set({ current: x.id })}>
-                      <span className="num muted">{i + 1}</span>
-                      <span className="sc-song-name">{x.name}</span>
-                      <span className="muted small">{plural(count, t.cues)}</span>
-                    </button>
+                    {renaming === x.id ? (
+                      <label className="sc-song">
+                        <span className="num muted">{i + 1}</span>
+                        <input
+                          className="sc-song-input"
+                          aria-label={t.songName}
+                          defaultValue={x.name}
+                          maxLength={120}
+                          autoFocus
+                          onFocus={(e) => e.currentTarget.select()}
+                          onBlur={(e) => rename(x.id, e.currentTarget.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                            if (e.key === "Escape") setRenaming(null);
+                          }}
+                        />
+                      </label>
+                    ) : (
+                      <button type="button" className="sc-song" onClick={() => set({ current: x.id })}>
+                        <span className="num muted">{i + 1}</span>
+                        <span className="sc-song-name">{x.name}</span>
+                        <span className="muted small">{plural(count, t.cues)}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="sc-song-act"
                       aria-label={t.rename}
                       title={t.rename}
-                      onClick={() => {
-                        const n = window.prompt(t.rename, x.name)?.trim();
-                        if (n) set({ songs: s.songs.map((y) => (y.id === x.id ? { ...y, name: n } : y)) });
-                      }}
+                      onClick={() => setRenaming(x.id)}
                     >
                       ✎
                     </button>
-                    <button
-                      type="button"
+                    <ConfirmButton
                       className="sc-song-act"
-                      aria-label={t.remove}
+                      label={t.remove}
                       title={t.remove}
-                      onClick={() => {
-                        if (count && !window.confirm(fmt(t.confirmSong, { name: x.name, n: count }))) return;
+                      ask={fmt(t.confirmSong, { name: x.name, n: count })}
+                      skip={!count}
+                      onConfirm={() => {
                         // the last one goes too, replaced by an empty first moment
                         const rest = s.songs.filter((y) => y.id !== x.id);
                         const songs = rest.length ? rest : [firstMoment()];
@@ -626,7 +648,7 @@ export function ShowCallTool() {
                       }}
                     >
                       ✕
-                    </button>
+                    </ConfirmButton>
                   </li>
                 );
               })}
@@ -805,20 +827,23 @@ export function ShowCallTool() {
             {!cues.length && (
               <details open>
                 <summary>{t.pasteCues}</summary>
-                <textarea className="lab-paste" rows={4} placeholder={t.pastePlaceholder} value={paste} onChange={(e) => setPaste(e.target.value)} />
+                <textarea className="lab-paste" rows={4} placeholder={t.pastePlaceholder} value={paste} onChange={(e) => (setPaste(e.target.value), setPasteErr(false))} />
                 <button
                   type="button"
                   className="btn sm"
                   disabled={!paste.trim() || !song}
                   onClick={() => {
                     const found = cuesFromRows(parseTable(paste), s, song!.id);
-                    if (!found.length) return setMsg({ ok: false, text: t.errImport });
+                    // the error goes right here: the sidebar message is out of sight from the cue list
+                    if (!found.length) return setPasteErr(true);
                     setS((x) => ({ ...x, cues: [...x.cues, ...found] }));
                     setPaste("");
+                    setPasteErr(false);
                   }}
                 >
                   {t.usePaste}
                 </button>
+                {pasteErr && <p className="auth-err small">{t.errPaste}</p>}
               </details>
             )}
             <div className="sc-rows">

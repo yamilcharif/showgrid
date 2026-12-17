@@ -97,7 +97,8 @@ export function CompanyInventory({ company, isOwner = false }: { company: Compan
               <>
                 {" "}
                 · {fmt(t.company.liveFrom, { src: SRC_LABEL[co.src] })}
-                {co.syncedAt && <> · {fmt(t.company.updated, { ago: syncAgo(minutesSince(co.syncedAt), t.time) })}</>}
+                {/* "updated N min ago" moves with the clock, and the page is cached, so it can differ from the server copy */}
+                {co.syncedAt && <span suppressHydrationWarning>{` · ${fmt(t.company.updated, { ago: syncAgo(minutesSince(co.syncedAt), t.time) })}`}</span>}
               </>
             )}
           </p>

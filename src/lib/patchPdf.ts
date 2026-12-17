@@ -260,7 +260,8 @@ function countPages(rows: PatchRow[], H: number, by: "type" | "group") {
 /** Avery 22822: 3 × 2 in, 8 per US Letter. Margins centred: confirm with the alignment test. */
 export const STICKER_SHEETS: Sheet[] = [
   { id: "22822", name: "Avery 22822 · 3 × 2 in · 8", paper: "letter", w: 3, h: 2, top: 1.125, left: 1.125, gapX: 0.25, gapY: 0.25, cols: 2, rows: 4 },
-  ...SHEETS.filter((x) => x.w >= 2.5 && x.h >= 1.3 && x.cols * x.rows > 1),
+  // anything an ID and a patch fit on: address labels (5160, 1 in tall) up; the short ones get the compact layout
+  ...SHEETS.filter((x) => x.w >= 2.5 && x.h >= 0.9 && x.cols * x.rows > 1),
 ];
 export const stickerSheet = (id: string) => STICKER_SHEETS.find((x) => x.id === id) ?? STICKER_SHEETS[0];
 
@@ -281,6 +282,46 @@ function cell(sheet: Sheet, i: number, s: PatchSettings) {
   const c = i % sheet.cols;
   const r = Math.floor(i / sheet.cols);
   return { x: (sheet.left + c * (sheet.w + sheet.gapX)) * 72 + s.offX, y: (sheet.top + r * (sheet.h + sheet.gapY)) * 72 + s.offY, w: sheet.w * 72, h: sheet.h * 72 };
+}
+
+type Doc = import("jspdf").jsPDF;
+
+/**
+ * A sticker on a short label (an address label, 1 in tall): the ID big on the left with the position beside it, type
+ * and mode on one line under it, universe and address at the bottom, the logo bottom right.
+ */
+function compactSticker(
+  doc: Doc,
+  f: PatchRow,
+  { x, y, w, h }: { x: number; y: number; w: number; h: number },
+  ink: string,
+  p3: (v: string) => string,
+  logo: Awaited<ReturnType<typeof loadLogo>>,
+) {
+  const pad = Math.min(8, h * 0.09);
+  const idSize = h * 0.4;
+  doc.setTextColor(ink).setFont("helvetica", "bold").setFontSize(idSize);
+  const id = fit(doc, f.fid, w * 0.5);
+  const top = y + pad + idSize * 0.74;
+  doc.text(id, x + pad, top);
+  const room = w - 2 * pad - doc.getTextWidth(id) - h * 0.1;
+  let fs = h * 0.22;
+  doc.setFont("helvetica", "normal");
+  while (fs > 6 && doc.setFontSize(fs).getTextWidth(f.pos) > room) fs -= 0.5;
+  if (f.pos) doc.setFontSize(fs).text(fit(doc, f.pos, room), x + w - pad, top, { align: "right" });
+  const line = h * 0.115;
+  doc.setFontSize(line);
+  const what = [f.type, f.mode].filter(Boolean).join(" · ");
+  doc.text(fit(doc, what, w - 2 * pad), x + pad, top + line * 1.45);
+  doc.setFontSize(h * 0.13);
+  const bottom = y + h - pad;
+  if (f.u) doc.text(`U: ${p3(f.u)}`, x + pad, bottom);
+  if (f.a) doc.text(`A: ${p3(f.a)}`, x + pad + h * 0.85, bottom);
+  if (logo) {
+    const lh = h * 0.2;
+    const lw = Math.min(lh * logo.ratio, w * 0.3);
+    doc.addImage(logo.data, "PNG", x + w - pad - lw, bottom - lw / logo.ratio, lw, lw / logo.ratio);
+  }
 }
 
 export async function stickersPdf(s: PatchSettings, rows = s.rows, footerText: (color: string) => string): Promise<ArrayBuffer> {
@@ -307,6 +348,10 @@ export async function stickersPdf(s: PatchSettings, rows = s.rows, footerText: (
           const n = parseInt(hex.slice(1), 16);
           const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
           ink = lum > 0.55 ? "#000000" : "#ffffff";
+        }
+        if (h < 1.3 * 72) {
+          compactSticker(doc, f, { x, y, w, h }, ink, p3, logoBlack);
+          return;
         }
         const pad = 14 * k;
         doc.setTextColor(ink).setFont("helvetica", "bold").setFontSize(46 * k);

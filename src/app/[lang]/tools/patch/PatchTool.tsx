@@ -74,6 +74,8 @@ export function PatchTool() {
   const signedIn = useSignedIn();
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
+  // reading a picture takes a while: which page it's on
+  const [progress, setProgress] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [append, setAppend] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -111,16 +113,17 @@ export function PatchTool() {
     setBusy(true);
     setMsg(null);
     try {
-      const got = await readPatchFile(f, s.types);
-      if (!got.rows.length) return setMsg({ ok: false, text: fmt(t.readNone, { file: f.name }) });
+      const got = await readPatchFile(f, s.types, (n, of) => setProgress(fmt(t.readPicture, { n, of })));
+      if (!got.rows.length) return setMsg({ ok: false, text: fmt(got.picture ? t.readNonePicture : t.readNone, { file: f.name }) });
       const known = new Set(s.types.map((x) => x.name));
       setS((x) => ({ ...x, rows: append ? [...x.rows, ...got.rows] : got.rows, types: [...x.types, ...got.types.filter((y) => !known.has(y.name))] }));
       setSel(new Set());
-      setMsg({ ok: true, text: `${fmt(t.read, { n: got.rows.length, file: f.name })}${got.types.length ? ` ${fmt(t.readTypes, { n: got.types.length })}` : ""}` });
+      setMsg({ ok: true, text: `${fmt(got.picture ? t.readFromPicture : t.read, { n: got.rows.length, file: f.name })}${got.types.length ? ` ${fmt(t.readTypes, { n: got.types.length })}` : ""}` });
     } catch {
       setMsg({ ok: false, text: t.errRead });
     } finally {
       setBusy(false);
+      setProgress("");
     }
   };
 
@@ -155,8 +158,8 @@ export function PatchTool() {
   const edit = (key: string, k: Field, v: string) =>
     setS((x) => {
       const on = sel.has(key) && sel.size > 1 && MULTI.includes(k) ? sel : new Set([key]);
-      // a position's color is the same on all its fixtures
-      if (k === "color") {
+      // a position's color is the same on all its fixtures, unless each fixture keeps its own
+      if (k === "color" && x.colorByPosition !== false) {
         const poss = new Set(x.rows.filter((r) => on.has(r.key)).map((r) => r.pos).filter(Boolean));
         return { ...x, rows: x.rows.map((r) => (on.has(r.key) || (r.pos && poss.has(r.pos)) ? { ...r, color: v } : r)) };
       }
@@ -169,7 +172,7 @@ export function PatchTool() {
   const applyBulk = (k: "pos" | "color" | "type" | "mode") => {
     const v = bulk[k].trim();
     setS((x) => {
-      const color = k === "color" ? new Set(x.rows.filter((r) => sel.has(r.key)).map((r) => r.pos).filter(Boolean)) : null;
+      const color = k === "color" && x.colorByPosition !== false ? new Set(x.rows.filter((r) => sel.has(r.key)).map((r) => r.pos).filter(Boolean)) : null;
       return {
         ...x,
         rows: x.rows.map((r) => {
@@ -342,7 +345,7 @@ export function PatchTool() {
         <h2>{t.import}</h2>
         <div className="inv-actions">
           <button type="button" className="btn primary" disabled={busy} onClick={() => fileRef.current?.click()}>
-            {busy ? t.reading : `📄 ${t.upload}`}
+            {busy ? progress || t.reading : `📄 ${t.upload}`}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => gdtfRef.current?.click()}>
             ＋ {t.gdtf}
@@ -365,7 +368,7 @@ export function PatchTool() {
           ref={fileRef}
           type="file"
           hidden
-          accept=".mvr,.xml,.pdf,.xlsx,.csv,.tsv,.txt,application/pdf,text/csv,text/xml,application/xml"
+          accept=".mvr,.xml,.pdf,.xlsx,.csv,.tsv,.txt,application/pdf,text/csv,text/xml,application/xml,image/png,image/jpeg,image/webp"
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
@@ -476,7 +479,14 @@ export function PatchTool() {
                         ))}
                   </select>
                 ) : (
-                  <input value={bulk[k]} placeholder={label} aria-label={label} list={list} onChange={(e) => setBulk({ ...bulk, [k]: e.target.value })} />
+                  <>
+                    {k === "color" && (
+                      <label className="ptc-swatch ptc-swatch-lg" style={{ background: colorHex(bulk.color) ?? "transparent" }} title={t.pickColor}>
+                        <input type="color" value={colorHex(bulk.color) ?? "#ffffff"} aria-label={t.pickColor} onChange={(e) => setBulk({ ...bulk, color: e.target.value })} />
+                      </label>
+                    )}
+                    <input value={bulk[k]} placeholder={label} aria-label={label} list={list} onChange={(e) => setBulk({ ...bulk, [k]: e.target.value })} />
+                  </>
                 )}
                 <button className="btn sm">{t.apply}</button>
               </form>
@@ -621,8 +631,11 @@ export function PatchTool() {
                         if (k === "color") {
                           const hex = colorHex(r.color);
                           return (
-                            <td key={k} className="ptc-c-color" title={t.colorHint}>
-                              <span className="ptc-swatch" style={{ background: hex ?? "transparent" }} />
+                            <td key={k} className="ptc-c-color" title={s.colorByPosition === false ? t.colorHintOwn : t.colorHint}>
+                              {/* any color: the swatch opens the picker */}
+                              <label className="ptc-swatch" style={{ background: hex ?? "transparent" }} title={t.pickColor}>
+                                <input type="color" value={hex ?? "#ffffff"} aria-label={t.pickColor} onChange={(e) => edit(r.key, "color", e.target.value)} />
+                              </label>
                               <input {...common} list="ptc-color-list" />
                             </td>
                           );
@@ -924,6 +937,10 @@ export function PatchTool() {
             <label className="pat-check">
               <input type="checkbox" checked={s.fill} onChange={(e) => set({ fill: e.target.checked })} />
               {t.fill}
+            </label>
+            <label className="pat-check">
+              <input type="checkbox" checked={s.colorByPosition !== false} onChange={(e) => set({ colorByPosition: e.target.checked })} />
+              {t.colorByPosition}
             </label>
             <p className="muted small">{t.stickersNote}</p>
             <div className="pat-two">

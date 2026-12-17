@@ -13,6 +13,7 @@ import { useI18n } from "@/components/I18n";
 import { fmt } from "@/lib/i18n/config";
 import { OUTPUT_SIZES, PATTERN_START as START, colName, drawOutput, drawPattern as draw, offPanels, outputPng, outputProblems, outputRects, screenImages, screenOf, screenSize, wallCurve, wallLen, type OutputMap, type SavedScreen, type Hits, type LogoAt, type PatternSettings as Settings, type Pip, type Rect, BREAKER_LOAD, PORT_1G, fmtWatts, powerOf, powerPlan, type Corner, type PowerData, type Volts } from "@/lib/pattern";
 import { NumInput } from "@/components/NumInput";
+import { ConfirmButton } from "@/components/ConfirmButton";
 
 const MINE_KEY = "sg_led_panels";
 
@@ -988,15 +989,15 @@ export function PatternTool() {
                     <button type="button" className="link small" title={t.libDuplicate} aria-label={`${t.libDuplicate}: ${l.name}`} onClick={() => duplicate(l)}>
                       ⧉
                     </button>
-                    <button
-                      type="button"
+                    <ConfirmButton
                       className="link small"
                       title={t.remove}
-                      aria-label={`${t.remove}: ${l.name}`}
-                      onClick={() => window.confirm(fmt(t.libRemoveAsk, { name: l.name })) && removeScreen(l)}
+                      label={`${t.remove}: ${l.name}`}
+                      ask={fmt(t.libRemoveAsk, { name: l.name })}
+                      onConfirm={() => removeScreen(l)}
                     >
                       ✕
-                    </button>
+                    </ConfirmButton>
                   </span>
                 </li>
               );

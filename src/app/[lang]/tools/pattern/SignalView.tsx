@@ -2,6 +2,7 @@
 
 import { useMemo, type ReactNode } from "react";
 import { NumInput } from "@/components/NumInput";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import type { Dict } from "@/lib/i18n/en";
 import { fmt } from "@/lib/i18n/config";
 import type { OutputMap, PatternSettings, SavedScreen } from "@/lib/pattern";
@@ -149,7 +150,6 @@ export function SignalView({
   const zoomLabels = { zoomIn: t.zoomIn, zoomOut: t.zoomOut, fit: t.zoomFit, actual: t.zoomActual, hint: t.zoomHint };
   const draft = () => {
     if (!output?.items.length) return;
-    if (flow.devices.length && !window.confirm(t.draftAsk)) return;
     setFlow((x) => ({ ...draftFromOutput(output, library, uid, t.kinds), rackName: x.rackName, rackU: x.rackU }));
   };
   // inputs already taken by another cable
@@ -176,9 +176,9 @@ export function SignalView({
         <h2>{t.title}</h2>
         <p className="muted small">{t.hint}</p>
         {output?.items.length ? (
-          <button type="button" className="btn sm" onClick={draft}>
+          <ConfirmButton className="btn sm" ask={t.draftAsk} skip={!flow.devices.length} onConfirm={draft}>
             ⚡ {t.draft}
-          </button>
+          </ConfirmButton>
         ) : (
           <p className="muted small">{t.draftNeedsOutput}</p>
         )}
