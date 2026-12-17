@@ -46,10 +46,10 @@ const PAD = 14;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-/** The starting plan, its sample cases named in the page's language. */
+/** The starting plan, its sample cases named in the page's language (fixed ids: it is built while the page is pre-rendered, where random values are not allowed). */
 const startPlan = (names: readonly string[]): Saved => ({
   truck: TRUCKS[2],
-  types: CASE_PRESETS.slice(0, 3).map((p, i) => ({ ...p, name: names[i] ?? p.name, id: uid(), qty: [8, 1, 6][i], color: CASE_COLORS[i] })),
+  types: CASE_PRESETS.slice(0, 3).map((p, i) => ({ ...p, name: names[i] ?? p.name, id: `sample-${i}`, qty: [8, 1, 6][i], color: CASE_COLORS[i] })),
   placed: [],
   metric: false,
 });
