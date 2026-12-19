@@ -233,7 +233,12 @@ export function cuesFromRows(rows: string[][], s: ShowCall, song: string): Cue[]
     let cells = r.map((c) => c.trim());
     // a pasted line with single spaces ("00:01:02:15 Pyro 3") comes as one cell: split off its leading timecode
     const lone = !hasHead && cells.length === 1 ? cells[0].match(/^(\S+)\s+(.+)$/) : null;
-    if (lone && parseTc(lone[1], s.fps) != null) cells = [lone[1], lone[2]];
+    if (lone && parseTc(lone[1], s.fps) != null) {
+      // and a department named at the end ("00:01:02:15 Pyro 3 Pyro") becomes its own cell
+      const rest = lone[2];
+      const d = s.depts.find((x) => x.name && rest.toLowerCase().endsWith(" " + x.name.toLowerCase()));
+      cells = d ? [lone[1], rest.slice(0, -d.name.length).trim(), rest.slice(-d.name.length)] : [lone[1], rest];
+    }
     let t: number | null = null;
     let tCell = ti;
     if (hasHead) t = parseTc(cells[ti] ?? "", s.fps);
@@ -243,9 +248,11 @@ export function cuesFromRows(rows: string[][], s: ShowCall, song: string): Cue[]
         if (t != null) tCell = i;
       }
     if (t == null) continue;
-    const label = hasHead && li >= 0 ? cells[li] ?? "" : cells.find((c, i) => i !== tCell && /[a-z]/i.test(c)) ?? "";
-    const deptName = di >= 0 ? cells[di] ?? "" : "";
-    const dept = s.depts.find((d) => deptName && d.name.toLowerCase() === deptName.toLowerCase())?.id ?? null;
+    const lCell = hasHead && li >= 0 ? li : cells.findIndex((c, i) => i !== tCell && /[a-z]/i.test(c));
+    const label = cells[lCell] ?? "";
+    const deptOf = (name: string) => s.depts.find((d) => name && d.name.toLowerCase() === name.toLowerCase())?.id ?? null;
+    // without a header the department is any other cell named like one ("00:01:02:15  Pyro 3  Pyro")
+    const dept = di >= 0 ? deptOf(cells[di] ?? "") : hasHead ? null : cells.map((c, i) => (i === tCell || i === lCell ? null : deptOf(c))).find((x) => x) ?? null;
     const note = ni >= 0 ? cells[ni] ?? "" : "";
     out.push({ id: newId(), song, t, kind: note ? "say" : "go", label: label.slice(0, 80), text: note.slice(0, 300), dept, standby: null });
   }
