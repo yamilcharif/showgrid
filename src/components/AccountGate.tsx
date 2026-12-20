@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/browser";
 import { useT } from "./I18n";
 
@@ -20,8 +20,17 @@ export function useSignedIn() {
 /** Shown in place of a print or download when nobody is signed in: the tools are free to use, saving needs an account. */
 export function AccountNeeded() {
   const t = useT().tools;
+  const ref = useRef<HTMLParagraphElement>(null);
+  // a tap on print or download must show something: bring the note into view, unless one is already on screen
+  useEffect(() => {
+    const onScreen = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < window.innerHeight;
+    };
+    if (![...document.querySelectorAll(".account-needed")].some(onScreen)) ref.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
-    <p className="account-needed" role="alert">
+    <p ref={ref} className="account-needed" role="alert">
       🔒 {t.needAccount}{" "}
       <Link className="btn sm primary" href="/sign-in?new=1">
         {t.needAccountCta}

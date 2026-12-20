@@ -956,7 +956,8 @@ a.co:hover { text-decoration-color: currentColor; }
 .fx-patch { display: flex; gap: 14cqw; font-weight: 600; font-size: calc(min(11cqh, 6cqw) * var(--ts-patch, 1)); align-self: end; }
 .fx-logo { align-self: end; justify-self: end; max-height: 24cqh; max-width: 30cqw; object-fit: contain; }
 .fx-extra { align-self: end; justify-self: end; font-weight: 800; font-size: calc(min(13cqh, 7cqw) * var(--ts-extra, 1)); }
-.lab-data { grid-column: 1 / -1; }
+/* one column that can shrink: a wide data table scrolls inside .lab-grid instead of pushing past a phone screen */
+.lab-data { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
 .lab-data summary { cursor: pointer; font-weight: 700; }
 .lab-grid { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .lab-grid table { border-collapse: collapse; font-size: 13px; min-width: 100%; }
