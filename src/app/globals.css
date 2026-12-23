@@ -746,7 +746,7 @@ a.co:hover { text-decoration-color: currentColor; }
 .truck-cases th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); font-weight: 600; padding: 0 2px 4px; }
 .truck-cases td { padding: 2px; }
 .truck-cases td:nth-child(2) { width: 100%; }
-.truck-cases td:nth-child(2) input { min-width: 96px; }
+.truck-cases td:nth-child(2) input { min-width: 80px; }
 .truck-cases td:nth-child(n + 3):nth-child(-n + 6) input { width: 46px; padding: 5px 3px; }
 .truck-cases td:first-child, .truck-cases td:last-child { width: 1%; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
@@ -1175,6 +1175,8 @@ a.co:hover { text-decoration-color: currentColor; }
 .sc-lines { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .sc-lines li { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }
 .sc-tr { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 6px; align-items: center; }
+/* as tall as the text boxes beside them, easy to hit with a finger */
+.sc-settings .field select, .sc-detail-grid .field select { border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; background: var(--surface-2); color: var(--ink); font: inherit; width: 100%; min-width: 0; }
 .sc-settings summary { cursor: pointer; font-weight: 600; }
 .sc-settings h3 { margin: 16px 0 4px; }
 .sc-checks { display: grid; gap: 6px; }

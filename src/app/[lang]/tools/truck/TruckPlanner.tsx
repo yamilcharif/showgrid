@@ -177,8 +177,11 @@ export function TruckPlanner() {
     return { x: pt.x - CAB, y: pt.y };
   };
 
+  // where the press started, until it turns into a drag: a press that never moves only selects the case
+  const press = useRef<{ x: number; y: number } | null>(null);
   const startDrag = (e: React.PointerEvent, d: Omit<Drag, "x" | "y" | "over">) => {
     e.preventDefault();
+    press.current = { x: e.clientX, y: e.clientY };
     const p = toTruck(e);
     setSel(d.uid);
     setDrag({ ...d, x: p ? p.x - d.gx : -9999, y: p ? p.y - d.gy : -9999, over: false });
@@ -190,6 +193,8 @@ export function TruckPlanner() {
       const d = dragRef.current;
       const p = toTruck(e);
       if (!d || !p) return;
+      if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) < 5) return;
+      press.current = null;
       const over = p.x > -CAB * 0.3 && p.x < truck.l + 20 && p.y > -20 && p.y < truck.w + 20;
       setDrag({ ...d, x: p.x - d.gx, y: p.y - d.gy, over });
     };
@@ -198,6 +203,11 @@ export function TruckPlanner() {
       setDrag(null);
       const ty = d && typeMap.get(d.type);
       if (!d || !ty) return;
+      // a click or tap: the case stays where it is, selected to turn or tilt it
+      if (press.current) {
+        press.current = null;
+        return;
+      }
       if (!d.over) {
         // dropped off the truck: back to the list
         if (d.uid) update((s) => ({ ...s, placed: s.placed.filter((p) => p.uid !== d.uid) }));
