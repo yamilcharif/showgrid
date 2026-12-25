@@ -339,12 +339,12 @@ export function signalSvg(flow: SignalFlow, library: SavedScreen[], output: Outp
     const sc = library.find((s) => s.id === id)!;
     const { w, h } = screenSize(sc.s);
     const short = shortScreens.has(id);
-    // a little picture of the wall, its own proportions
-    const k = Math.min(46 / w, 30 / h);
+    // a little picture of the wall, its own proportions; it stays beside the name, clear of the size line under it
+    const k = Math.min(46 / w, 18 / h);
     const tw = Math.max(6, w * k);
     const th = Math.max(4, h * k);
     parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8" fill="#111318" stroke="${short ? BAD : "#111318"}" stroke-width="${short ? 2.5 : 1}"/>`);
-    parts.push(`<rect x="${b.x + b.w - 12 - tw}" y="${b.y + 12}" width="${tw}" height="${th}" fill="${sc.s.a}" stroke="#ffffff" stroke-width="1"/>`);
+    parts.push(`<rect x="${b.x + b.w - 12 - tw}" y="${b.y + 8}" width="${tw}" height="${th}" fill="${sc.s.a}" stroke="#ffffff" stroke-width="1"/>`);
     parts.push(`<text x="${b.x + 12}" y="${b.y + 22}" font-size="13" font-weight="800" fill="#ffffff">${esc(fitText(sc.s.name.trim() || sc.name, b.w - tw - 32, 13))}</text>`);
     parts.push(`<text x="${b.x + 12}" y="${b.y + 38}" font-size="10" font-weight="600" fill="#c9ced8">${w} × ${h} px · ${mpx(screenPx(sc.s))}</text>`);
     const n = check.fed.get(id)?.length ?? 0;
