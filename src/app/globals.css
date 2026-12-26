@@ -764,6 +764,9 @@ a.co:hover { text-decoration-color: currentColor; }
 .truck-svg text { fill: #0b0b0c; font-weight: 600; pointer-events: none; }
 .truck-svg .ghost rect { opacity: 0.6; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 2; }
 .truck-svg .ghost { pointer-events: none; }
+.truck-svg .lasso { fill: var(--tally); fill-opacity: 0.12; stroke: var(--tally); stroke-width: 0.8; stroke-dasharray: 3 2; pointer-events: none; }
+.load-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.load-tools .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .truck-help { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
 .truck-3d-title { margin-top: 10px !important; }
 .truck-3d { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }

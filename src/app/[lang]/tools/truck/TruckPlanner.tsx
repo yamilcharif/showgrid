@@ -23,7 +23,11 @@ import {
   dropSamples,
   findSpot,
   tooHigh,
-  restingZ,
+  landing,
+  looseCases,
+  turned,
+  centered,
+  moveGroup,
   settle,
   snap,
   stats,
@@ -56,6 +60,8 @@ const START: Saved = { truck: TRUCKS[2], types: [], placed: [], metric: false };
 interface Drag {
   /** moving a case already in the truck; null when it comes from the list */
   uid: string | null;
+  /** several selected cases moving together with it */
+  group?: string[];
   type: string;
   rot: boolean;
   tilt: 0 | 90 | 180;
@@ -70,6 +76,21 @@ interface Drag {
   over: boolean;
 }
 
+/** A box drawn over the floor to select the cases it touches, in inches. */
+interface Lasso {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** what was selected before, when adding to it (Shift) */
+  keep: string[];
+}
+
+/** Steps ⌘Z can go back. */
+const UNDO_STEPS = 100;
+/** Fields with their own undo while you type in them. */
+const typingIn = (el: Element | null) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !["checkbox", "color", "file", "radio"].includes(el.type));
+
 export function TruckPlanner() {
   const t = useT().truck;
   const { t: T, locale } = useI18n();
@@ -79,7 +100,10 @@ export function TruckPlanner() {
     const saved = v as Saved;
     return saved?.truck && Array.isArray(saved.types) && Array.isArray(saved.placed) ? dropSamples(saved, t.presetNames) : START;
   });
-  const [sel, setSel] = useState<string | null>(null);
+  const [picked, setSel] = useState<string[]>([]);
+  const [lasso, setLasso] = useState<Lasso | null>(null);
+  // the case that found no place in the truck
+  const [noRoom, setNoRoom] = useState<string | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
   const [printing, setPrinting] = useState<{ mode: PrintMode; shot: string | null } | null>(null);
   // using the planner is open to everyone; printing needs an account
@@ -100,6 +124,8 @@ export function TruckPlanner() {
   const { truck, types, placed, metric } = state;
   const fromDoors = state.fromDoors ?? true;
   const typeMap = useMemo(() => new Map(types.map((ty) => [ty.id, ty])), [types]);
+  // a selected case may be gone after an undo
+  const sel = useMemo(() => picked.filter((id) => placed.some((p) => p.uid === id)), [picked, placed]);
   // print what was asked for, then put the page back
   useEffect(() => {
     if (!printing) return;
@@ -115,13 +141,68 @@ export function TruckPlanner() {
   }, [printing]);
 
 
-  const update = useCallback((fn: (s: Saved) => Saved) => setState((s) => {
+  // ---------- undo ----------
+
+  // the plan as last changed here, and the ones before and after it
+  const latest = useRef(state);
+  const history = useRef<{ past: Saved[]; future: Saved[]; typed: { el: Element; at: number } | null }>({ past: [], future: [], typed: null });
+  const [steps, setSteps] = useState({ back: 0, forward: 0 });
+  const countSteps = () => setSteps({ back: history.current.past.length, forward: history.current.future.length });
+  useEffect(() => {
+    if (state === latest.current) return;
+    // loaded from the project or this device, not edited here: there is nothing to go back to
+    latest.current = state;
+    history.current = { past: [], future: [], typed: null };
+    countSteps();
+  }, [state]);
+
+  // `tidy`: after a case is moved, one left without enough under it goes to the nearest place that holds it.
+  // `step`: whether ⌘Z takes it back
+  const update = useCallback((fn: (s: Saved) => Saved, tidy = false, step = true) => {
+    const s = latest.current;
     const next = fn(s);
     const map = new Map(next.types.map((ty) => [ty.id, ty]));
     // a case taken off the list leaves every truck
     const fleet = next.fleet?.map((f) => (f.placed.some((p) => !map.has(p.type)) ? { ...f, placed: f.placed.filter((p) => map.has(p.type)) } : f));
-    return { ...next, ...(fleet ? { fleet } : {}), placed: settle(next.placed.filter((p) => map.has(p.type)), map) };
-  }), [setState]);
+    const done = { ...next, ...(fleet ? { fleet } : {}), placed: settle(next.placed.filter((p) => map.has(p.type)), map, tidy ? next.truck : undefined) };
+    if (step) {
+      const h = history.current;
+      // typing in one field is one step, not one per letter
+      const el = !tidy && next.placed === s.placed && document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
+      const now = Date.now();
+      if (!(el && h.typed?.el === el && now - h.typed.at < 1500)) h.past = [...h.past, s].slice(-UNDO_STEPS);
+      h.typed = el && { el, at: now };
+      h.future = [];
+      countSteps();
+    }
+    latest.current = done;
+    setState(done);
+  }, [setState]);
+
+  const travel = useCallback((dir: "back" | "forward") => {
+    const h = history.current;
+    const to = dir === "back" ? h.past.pop() : h.future.pop();
+    if (!to) return;
+    (dir === "back" ? h.future : h.past).push(latest.current);
+    h.typed = null;
+    latest.current = to;
+    setState(to);
+    setNoRoom(null);
+    countSteps();
+  }, [setState]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || typingIn(document.activeElement)) return;
+      const k = e.key.toLowerCase();
+      if (k !== "z" && !(k === "y" && e.ctrlKey)) return;
+      e.preventDefault();
+      // not with a case in hand
+      if (!dragRef.current) travel(k === "y" || e.shiftKey ? "forward" : "back");
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [travel]);
 
   // the tour's trucks: Truck 1, Truck 2… sharing one case list
   const fleet = fleetOf(state);
@@ -129,12 +210,13 @@ export function TruckPlanner() {
   const curName = truckName(fleet[cur], cur, t.truckWord);
   const [removing, setRemoving] = useState(false);
   const pickTruck = (i: number) => {
-    setSel(null);
+    setSel([]);
     setRemoving(false);
-    update((s) => openTruck(s, i));
+    // looking at another truck changes nothing: it is not a step to undo
+    update((s) => openTruck(s, i), false, false);
   };
   const addTruck = () => {
-    setSel(null);
+    setSel([]);
     setRemoving(false);
     update((s) => {
       const list = fleetOf(s);
@@ -144,7 +226,7 @@ export function TruckPlanner() {
     });
   };
   const removeTruck = () => {
-    setSel(null);
+    setSel([]);
     setRemoving(false);
     update((s) => {
       const list = fleetOf(s);
@@ -182,9 +264,11 @@ export function TruckPlanner() {
   const press = useRef<{ x: number; y: number } | null>(null);
   const startDrag = (e: React.PointerEvent, d: Omit<Drag, "x" | "y" | "px" | "py" | "over">) => {
     e.preventDefault();
+    // out of any field, so the keyboard (⌘Z, Delete, R) acts on the truck
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     press.current = { x: e.clientX, y: e.clientY };
     const p = toTruck(e);
-    setSel(d.uid);
+    if (!d.group) setSel(d.uid ? [d.uid] : []);
     setDrag({ ...d, x: p ? p.x - d.gx : -9999, y: p ? p.y - d.gy : -9999, px: e.clientX, py: e.clientY, over: false });
   };
 
@@ -207,26 +291,40 @@ export function TruckPlanner() {
       // a click or tap: the case stays where it is, selected to turn or tilt it
       if (press.current) {
         press.current = null;
+        if (d.group && d.uid) setSel([d.uid]);
         return;
       }
       if (!d.over) {
         // dropped off the truck: back to the list
-        if (d.uid) update((s) => ({ ...s, placed: s.placed.filter((p) => p.uid !== d.uid) }));
-        setSel(null);
+        const gone = d.group ?? [d.uid];
+        if (d.uid) update((s) => ({ ...s, placed: s.placed.filter((p) => !gone.includes(p.uid)) }), true);
+        setSel([]);
+        return;
+      }
+      const from = d.group && placed.find((p) => p.uid === d.uid);
+      if (d.group && from) {
+        const next = moveGroup(placed, typeMap, truck, new Set(d.group), d.x - from.x, d.y - from.y);
+        setNoRoom(next ? null : plural(d.group.length, t.nCases));
+        if (next) update((s) => ({ ...s, placed: next }));
         return;
       }
       const f = footprint({ uid: "", type: d.type, x: d.x, y: d.y, z: 0, rot: d.rot, tilt: d.tilt }, ty);
-      const at = snap(f, truck, placed, typeMap, d.uid ?? undefined);
+      // without it, the cases it was holding come down first
+      const others = settle(placed.filter((p) => p.uid !== d.uid), typeMap, truck);
+      const at = landing({ ...f, ...snap(f, truck, others, typeMap) }, truck, others, typeMap);
+      setNoRoom(at ? null : ty.name);
+      // nothing holds it anywhere: it stays where it was, in the truck or in the list
+      if (!at) return;
       const id = d.uid ?? uid();
       // a high z settles it on top of whatever is under it
       const next: Placed = { uid: id, type: d.type, x: at.x, y: at.y, z: 1e6, rot: d.rot, tilt: d.tilt };
-      update((s) => ({ ...s, placed: [...s.placed.filter((p) => p.uid !== id), next] }));
-      setSel(id);
+      update((s) => ({ ...s, placed: [...s.placed.filter((p) => p.uid !== id), next] }), true);
+      setSel([id]);
     };
     const key = (e: KeyboardEvent) => {
       const d = dragRef.current;
       if (!d) return;
-      if (e.key === "r" || e.key === "R") setDrag({ ...d, rot: !d.rot, gx: d.gy, gy: d.gx });
+      if ((e.key === "r" || e.key === "R") && !d.group) setDrag({ ...d, rot: !d.rot, gx: d.gy, gy: d.gx });
       if (e.key === "Escape") setDrag(null);
     };
     window.addEventListener("pointermove", move);
@@ -261,56 +359,77 @@ export function TruckPlanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs for as long as something is held
   }, [drag !== null]);
 
-  const rotate = useCallback(
-    (id: string) =>
-      update((s) => {
-        const p = s.placed.find((x) => x.uid === id);
-        const ty = p && s.types.find((x) => x.id === p.type);
-        if (!p || !ty) return s;
-        const f = footprint({ ...p, rot: !p.rot }, ty);
-        const map = new Map(s.types.map((x) => [x.id, x]));
-        const at = snap(f, s.truck, s.placed, map, id, 0);
-        return { ...s, placed: s.placed.map((x) => (x.uid === id ? { ...x, rot: !x.rot, x: at.x, y: at.y, z: 1e6 } : x)) };
-      }),
-    [update],
+  const turn = useCallback(
+    (id: string, change: Partial<Pick<Placed, "rot" | "tilt">>) => {
+      const next = turned(placed, typeMap, truck, id, change);
+      setNoRoom(next ? null : (typeMap.get(placed.find((p) => p.uid === id)?.type ?? "")?.name ?? null));
+      if (next) update((s) => ({ ...s, placed: next }));
+    },
+    [update, placed, typeMap, truck],
   );
+  const rotate = useCallback((id: string) => turn(id, { rot: !placed.find((p) => p.uid === id)?.rot }), [turn, placed]);
   /** Tips a case: 0° on its wheels, 90° standing on its end, 180° upside down. */
-  const tilt = useCallback(
-    (id: string, deg: 0 | 90 | 180) =>
-      update((s) => {
-        const p = s.placed.find((x) => x.uid === id);
-        const ty = p && s.types.find((x) => x.id === p.type);
-        if (!p || !ty) return s;
-        const f = footprint({ ...p, tilt: deg }, ty);
-        const map = new Map(s.types.map((x) => [x.id, x]));
-        const at = snap(f, s.truck, s.placed, map, id, 0);
-        return { ...s, placed: s.placed.map((x) => (x.uid === id ? { ...x, tilt: deg, x: at.x, y: at.y, z: 1e6 } : x)) };
-      }),
-    [update],
-  );
-  const unload = useCallback((id: string) => {
-    update((s) => ({ ...s, placed: s.placed.filter((p) => p.uid !== id) }));
-    setSel(null);
+  const tilt = useCallback((id: string, deg: 0 | 90 | 180) => turn(id, { tilt: deg }), [turn]);
+  const unload = useCallback((ids: string[]) => {
+    update((s) => ({ ...s, placed: s.placed.filter((p) => !ids.includes(p.uid)) }), true);
+    setSel([]);
   }, [update]);
+  const middle = useMemo(() => centered(placed, typeMap, truck), [placed, typeMap, truck]);
 
-  const [noRoom, setNoRoom] = useState<string | null>(null);
+  // ---------- selecting several ----------
+
+  const startLasso = (e: React.PointerEvent) => {
+    const p = toTruck(e);
+    if (!p || e.button !== 0) return;
+    e.preventDefault();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const keep = e.shiftKey || e.metaKey || e.ctrlKey ? sel : [];
+    setSel(keep);
+    setLasso({ x0: p.x, y0: p.y, x1: p.x, y1: p.y, keep });
+  };
+  useEffect(() => {
+    if (!lasso) return;
+    const move = (e: PointerEvent) => {
+      const p = toTruck(e);
+      if (!p) return;
+      const [x0, x1] = [Math.min(lasso.x0, p.x), Math.max(lasso.x0, p.x)];
+      const [y0, y1] = [Math.min(lasso.y0, p.y), Math.max(lasso.y0, p.y)];
+      setLasso({ ...lasso, x1: p.x, y1: p.y });
+      const inside = placed.filter((c) => {
+        const f = footprint(c, typeMap.get(c.type)!);
+        return x1 - x0 + y1 - y0 > 3 && f.x < x1 && x0 < f.x + f.l && f.y < y1 && y0 < f.y + f.w;
+      });
+      setSel([...new Set([...lasso.keep, ...inside.map((c) => c.uid)])]);
+    };
+    const end = () => setLasso(null);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [lasso, placed, typeMap]);
+
   /** Puts one more of a case in the first place it fits, for whoever would rather not drag. */
   const loadOne = (ty: CaseType) => {
     const at = findSpot(ty, truck, placed, typeMap);
     setNoRoom(at ? null : ty.name);
     if (!at) return;
     const id = uid();
-    update((s) => ({ ...s, placed: [...s.placed, { uid: id, type: ty.id, x: at.x, y: at.y, z: 1e6, rot: at.rot, tilt: 0 }] }));
-    setSel(id);
+    update((s) => ({ ...s, placed: [...s.placed, { uid: id, type: ty.id, x: at.x, y: at.y, z: 1e6, rot: at.rot, tilt: 0 }] }), true);
+    setSel([id]);
   };
 
-  // keyboard on the selected case
+  // keyboard on the selected cases
   useEffect(() => {
-    if (!sel || drag) return;
+    if (!sel.length || drag) return;
     const key = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-      if (e.key === "r" || e.key === "R") rotate(sel);
+      if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && sel.length === 1) rotate(sel[0]);
+      if (e.key === "Escape") setSel([]);
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         unload(sel);
@@ -322,33 +441,57 @@ export function TruckPlanner() {
 
   // ---------- derived ----------
 
-  const shown = drag?.uid ? placed.filter((p) => p.uid !== drag.uid) : placed;
+  const held = drag?.uid ?? null;
+  const heldGroup = drag?.group;
+  const away = !!drag?.over;
+  // once a case is carried off, the ones it was holding come down, as they will when it is dropped
+  const shown = useMemo(() => {
+    if (!held) return placed;
+    const others = placed.filter((p) => p.uid !== held && !heldGroup?.includes(p.uid));
+    return away ? settle(others, typeMap, truck) : others;
+  }, [placed, held, heldGroup, away, typeMap, truck]);
+  const loose = useMemo(() => looseCases(placed, typeMap), [placed, typeMap]);
   // a case loaded in any truck is no longer left to load
   const loadedAll = fleet.flatMap((f) => f.placed);
   const left = types.map((ty) => ({ ty, n: Math.max(0, ty.qty - loadedAll.filter((p) => p.type === ty.id).length) }));
   const st = stats(truck, placed, typeMap);
-  const ghost = (() => {
-    if (!drag) return null;
+  // what is in hand, drawn where it would land; red when it hits the ceiling, or when nothing would hold it
+  const ghosts = ((): { x: number; y: number; l: number; w: number; z: number; ty: CaseType; tall: boolean }[] => {
+    if (!drag) return [];
     const ty = typeMap.get(drag.type);
-    if (!ty) return null;
+    if (!ty) return [];
+    const from = drag.group && placed.find((p) => p.uid === drag.uid);
+    if (drag.group && from) {
+      const ids = new Set(drag.group);
+      const [dx, dy] = [drag.x - from.x, drag.y - from.y];
+      const next = drag.over ? moveGroup(placed, typeMap, truck, ids, dx, dy) : null;
+      const list = next ?? placed.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
+      return list
+        .filter((p) => ids.has(p.uid))
+        .sort((a, b) => a.z - b.z)
+        .map((p) => {
+          const f = footprint(p, typeMap.get(p.type)!);
+          return { ...f, z: p.z, ty: typeMap.get(p.type)!, tall: drag.over && (!next || tooHigh(f, p.z, truck)) };
+        });
+    }
     const f = footprint({ uid: "", type: drag.type, x: drag.x, y: drag.y, z: 0, rot: drag.rot, tilt: drag.tilt }, ty);
-    const at = drag.over ? snap(f, truck, shown, typeMap, drag.uid ?? undefined) : { x: f.x, y: f.y };
-    const z = drag.over ? restingZ({ ...f, ...at }, shown, typeMap, drag.uid ?? undefined) : 0;
-    return { ...f, ...at, z, ty, tall: tooHigh({ ...f, ...at }, z, truck) };
+    const at = drag.over ? snap(f, truck, shown, typeMap) : { x: f.x, y: f.y };
+    const to = drag.over ? landing({ ...f, ...at }, truck, shown, typeMap) : { ...at, z: 0 };
+    return [{ ...f, ...at, z: 0, ...to, ty, tall: !to || tooHigh({ ...f, ...to }, to.z, truck) }];
   })();
   const boxes3d = useMemo(
     () =>
       placed.map((p) => {
         const ty = typeMap.get(p.type)!;
         const f = footprint(p, ty);
-        return { id: p.uid, ...f, z: p.z, color: ty.color, bad: tooHigh(f, p.z, truck), sel: p.uid === sel };
+        return { id: p.uid, ...f, z: p.z, color: ty.color, bad: tooHigh(f, p.z, truck) || loose.has(p.uid), sel: sel.includes(p.uid) };
       }),
-    [placed, typeMap, truck, sel],
+    [placed, typeMap, truck, sel, loose],
   );
 
   const vbW = CAB + truck.l + PAD;
   const vbH = truck.w;
-  const selCase = sel ? placed.find((p) => p.uid === sel) : null;
+  const selCase = sel.length === 1 ? placed.find((p) => p.uid === sel[0]) : null;
   const sorted = [...shown].sort((a, b) => a.z - b.z);
   const nums = caseNumbers(placed, typeMap, fromDoors);
 
@@ -672,6 +815,14 @@ export function TruckPlanner() {
           </div>
           {st.over > 0 && <div className="bad">{fmt(t.overPayload, { n: fmtWeight(st.over, metric) })}</div>}
           {st.tooTall > 0 && <div className="bad">{plural(st.tooTall, t.tooTall)}</div>}
+          {loose.size > 0 && (
+            <div className="bad">
+              {plural(loose.size, t.loose)}{" "}
+              <button type="button" className="btn sm" onClick={() => update((s) => s, true)}>
+                {t.fixLoose}
+              </button>
+            </div>
+          )}
           <ConfirmButton className="link small" disabled={!placed.length} ask={t.confirmClear} onConfirm={() => update((s) => ({ ...s, placed: [] }))}>
             {t.clear}
           </ConfirmButton>
@@ -679,9 +830,25 @@ export function TruckPlanner() {
 
         {(state.groups?.length ?? 0) > 0 && placed.length > 0 && <GroupTable plan={state} t={t} metric={metric} />}
 
+        {noRoom && (
+          <p className="case-noroom small">
+            {fmt(t.noRoom, { name: noRoom })}
+          </p>
+        )}
         {/* turn and tilt, always in sight: they act on the case clicked in the plan */}
-        <div className={selCase ? "case-tools on" : "case-tools"}>
-          <strong className="small">{selCase ? typeMap.get(selCase.type)?.name : t.pickCase}</strong>
+        <div className="load-tools">
+          <button type="button" className="btn sm" disabled={!steps.back} onClick={() => travel("back")} title={`${t.undo} (⌘Z / Ctrl+Z)`}>
+            ↶ {t.undo}
+          </button>
+          <button type="button" className="btn sm" disabled={!steps.forward} onClick={() => travel("forward")} title={`${t.redo} (⇧⌘Z / Ctrl+Y)`}>
+            ↷ {t.redo}
+          </button>
+          <button type="button" className="btn sm" disabled={middle === placed} onClick={() => update((s) => ({ ...s, placed: middle }))} title={t.centerHint}>
+            ⇕ {t.center}
+          </button>
+        </div>
+        <div className={sel.length ? "case-tools on" : "case-tools"}>
+          <strong className="small">{selCase ? typeMap.get(selCase.type)?.name : sel.length ? plural(sel.length, t.nSelected) : t.pickCase}</strong>
           <button type="button" className="btn sm" disabled={!selCase} onClick={() => selCase && rotate(selCase.uid)} title={t.rotateHint}>
             ⟳ {t.rotate} 90°
           </button>
@@ -702,7 +869,7 @@ export function TruckPlanner() {
               </button>
             ))}
           </span>
-          <button type="button" className="btn sm" disabled={!selCase} onClick={() => selCase && unload(selCase.uid)}>
+          <button type="button" className="btn sm" disabled={!sel.length} onClick={() => unload(sel)}>
             {t.unload}
           </button>
         </div>
@@ -712,7 +879,7 @@ export function TruckPlanner() {
           className={drag ? "truck-svg dragging" : "truck-svg"}
           viewBox={`0 ${-PAD} ${vbW} ${vbH + PAD * 2}`}
           onPointerDown={(e) => {
-            if (e.target === e.currentTarget) setSel(null);
+            if (!(e.target as Element).closest(".case")) startLasso(e);
           }}
         >
           {/* cab, floor and walls */}
@@ -745,7 +912,7 @@ export function TruckPlanner() {
           {sorted.map((p) => {
             const ty = typeMap.get(p.type)!;
             const f = footprint(p, ty);
-            const tall = tooHigh(f, p.z, truck);
+            const tall = tooHigh(f, p.z, truck) || (!drag && loose.has(p.uid));
             const level = p.z > 0;
             // the label goes on the top case of a stack only
             const covered = shown.some((o) => {
@@ -764,10 +931,17 @@ export function TruckPlanner() {
             return (
               <g
                 key={p.uid}
-                className={`case${p.uid === sel ? " sel" : ""}${tall ? " tall" : ""}${level ? " up" : ""}`}
+                className={`case${sel.includes(p.uid) ? " sel" : ""}${tall ? " tall" : ""}${level ? " up" : ""}`}
                 onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  // Shift or ⌘ adds a case to the selection, or takes it out
+                  if (e.shiftKey || e.metaKey || e.ctrlKey) {
+                    e.preventDefault();
+                    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+                    return setSel(sel.includes(p.uid) ? sel.filter((id) => id !== p.uid) : [...sel, p.uid]);
+                  }
                   const at = toTruck(e);
-                  startDrag(e, { uid: p.uid, type: p.type, rot: p.rot, tilt: p.tilt ?? 0, gx: at ? at.x - p.x : f.l / 2, gy: at ? at.y - p.y : f.w / 2 });
+                  startDrag(e, { uid: p.uid, group: sel.length > 1 && sel.includes(p.uid) ? sel : undefined, type: p.type, rot: p.rot, tilt: p.tilt ?? 0, gx: at ? at.x - p.x : f.l / 2, gy: at ? at.y - p.y : f.w / 2 });
                 }}
                 onDoubleClick={() => rotate(p.uid)}
               >
@@ -781,16 +955,17 @@ export function TruckPlanner() {
             );
           })}
 
-          {ghost && (
-            <g className={ghost.tall ? "ghost tall" : "ghost"}>
-              <rect x={CAB + ghost.x} y={ghost.y} width={ghost.l} height={ghost.w} fill={ghost.ty.color} />
-              {ghost.z > 0 && (
-                <text x={CAB + ghost.x + ghost.l / 2} y={ghost.y + ghost.w / 2} textAnchor="middle" dominantBaseline="middle" style={{ fontSize: Math.min(9, ghost.w / 2.6) }}>
-                  {fmt(t.stackOn, { h: len(ghost.z) })}
+          {ghosts.map((g, i) => (
+            <g key={i} className={g.tall ? "ghost tall" : "ghost"}>
+              <rect x={CAB + g.x} y={g.y} width={g.l} height={g.w} fill={g.ty.color} />
+              {g.z > 0 && ghosts.length === 1 && (
+                <text x={CAB + g.x + g.l / 2} y={g.y + g.w / 2} textAnchor="middle" dominantBaseline="middle" style={{ fontSize: Math.min(9, g.w / 2.6) }}>
+                  {fmt(t.stackOn, { h: len(g.z) })}
                 </text>
               )}
             </g>
-          )}
+          ))}
+          {lasso && <rect className="lasso" x={CAB + Math.min(lasso.x0, lasso.x1)} y={Math.min(lasso.y0, lasso.y1)} width={Math.abs(lasso.x1 - lasso.x0)} height={Math.abs(lasso.y1 - lasso.y0)} />}
         </svg>
 
         <p className="muted small truck-help">{t.help}</p>
@@ -816,10 +991,10 @@ export function TruckPlanner() {
         <h2 className="truck-3d-title">{t.view3d}</h2>
         <Truck3D truck={truck} boxes={boxes3d} hint={t.orbit} reset={t.resetView} shotRef={shotRef} />
         {/* the case in hand, until it is over the truck and the plan draws it in place */}
-        {drag && !drag.over && drag.px > 0 && ghost && (
-          <div className="case-hand" style={{ left: drag.px, top: drag.py, borderColor: ghost.ty.color }}>
-            <span className="swatch" style={{ background: ghost.ty.color }} />
-            {ghost.ty.name}
+        {drag && !drag.over && drag.px > 0 && ghosts[0] && (
+          <div className="case-hand" style={{ left: drag.px, top: drag.py, borderColor: ghosts[0].ty.color }}>
+            <span className="swatch" style={{ background: ghosts[0].ty.color }} />
+            {drag.group ? plural(drag.group.length, t.nCases) : ghosts[0].ty.name}
           </div>
         )}
         {printing && (

@@ -93,34 +93,240 @@ export function footprint(p: Placed, t: CaseType) {
 const overlaps = (a: { x: number; y: number; l: number; w: number }, b: { x: number; y: number; l: number; w: number }) =>
   a.x < b.x + b.l - 0.01 && b.x < a.x + a.l - 0.01 && a.y < b.y + b.w - 0.01 && b.y < a.y + a.w - 0.01;
 
+type Rect = { x: number; y: number; l: number; w: number };
+/** A case already in place: its footprint, and the height of its bottom and its top. */
+type Box = Rect & { h: number; z: number; top: number };
+
+const boxesOf = (placed: Placed[], types: Map<string, CaseType>, skip?: string): Box[] =>
+  placed.flatMap((p) => {
+    const t = types.get(p.type);
+    if (!t || p.uid === skip) return [];
+    const f = footprint(p, t);
+    return [{ ...f, z: p.z, top: p.z + f.h }];
+  });
+
+const topUnder = (f: Rect, boxes: Box[]) => boxes.reduce((z, b) => (b.top > z && overlaps(f, b) ? b.top : z), 0);
+
+/** Cases this close in height (inches) carry a case across them together. */
+const LEVEL = 1;
+/** How much of a case what it rests on has to span: the rest may hang over an edge. */
+const HELD = 0.7;
+
+/**
+ * Whether a case resting at height z is really held up. What counts is the area its supports span (their outline), so a
+ * truss across two cases is held by its ends, and a case with only a corner on another one is not.
+ */
+function held(f: Rect, z: number, boxes: Box[]) {
+  if (z <= 0.01) return true;
+  const pts: [number, number][] = [];
+  for (const b of boxes) {
+    if (b.top > z + 0.01 || b.top < z - LEVEL || !overlaps(f, b)) continue;
+    const x0 = Math.max(f.x, b.x);
+    const x1 = Math.min(f.x + f.l, b.x + b.l);
+    const y0 = Math.max(f.y, b.y);
+    const y1 = Math.min(f.y + f.w, b.y + b.w);
+    pts.push([x0, y0], [x1, y0], [x0, y1], [x1, y1]);
+  }
+  if (!pts.length) return false;
+  // the outline around every contact (convex hull), and its area
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list: [number, number][]) => {
+    const out: [number, number][] = [];
+    for (const p of list) {
+      while (out.length > 1) {
+        const [a, b] = [out[out.length - 2], out[out.length - 1]];
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  const hull = [...half(pts), ...half([...pts].reverse())];
+  const area = Math.abs(hull.reduce((a, p, i) => a + p[0] * hull[(i + 1) % hull.length][1] - hull[(i + 1) % hull.length][0] * p[1], 0)) / 2;
+  return area >= HELD * f.l * f.w;
+}
+
+/**
+ * Where a case put down at f comes to rest: right there if the floor or the cases under it hold it, else the nearest
+ * place that does (beside the case it was touching, or squarely on top). Null when nothing in the truck holds it.
+ */
+function rest(f: Rect & { h: number }, boxes: Box[], truck: TruckSize): { x: number; y: number; z: number } | null {
+  const z0 = topUnder(f, boxes);
+  const inside = f.x + f.l <= truck.l + 0.01 && f.y + f.w <= truck.w + 0.01;
+  if (inside && held(f, z0, boxes)) return { x: f.x, y: f.y, z: z0 };
+  const line = (v: number, size: number, max: number, edges: number[]) =>
+    [...new Set([v, 0, max - size, ...edges].map((c) => Math.round(c * 1000) / 1000))]
+      .filter((c) => c >= 0 && c + size <= max + 0.01)
+      .map((c) => ({ c, d: Math.abs(c - v) }))
+      .sort((a, b) => a.d - b.d);
+  const xs = line(f.x, f.l, truck.l, boxes.flatMap((b) => [b.x, b.x + b.l, b.x - f.l, b.x + b.l - f.l]));
+  const ys = line(f.y, f.w, truck.w, boxes.flatMap((b) => [b.y, b.y + b.w, b.y - f.w, b.y + b.w - f.w]));
+  let best: { x: number; y: number; z: number } | null = null;
+  let far = Infinity;
+  for (const x of xs) {
+    if (x.d >= far) break;
+    for (const y of ys) {
+      const d = Math.hypot(x.d, y.d);
+      if (d >= far) break;
+      const g = { ...f, x: x.c, y: y.c };
+      const z = topUnder(g, boxes);
+      if (tooHigh(g, z, truck) || !held(g, z, boxes)) continue;
+      best = { x: x.c, y: y.c, z };
+      far = d;
+    }
+  }
+  return best;
+}
+
 /**
  * Gravity: every case rests on the floor or on the highest case under it. Cases are settled from the bottom up,
  * so one dropped on top of a stack (given a high z) lands on it, and taking a case out lets the ones above come down.
+ * Given the truck, a case left without enough under it is also moved to the nearest place that holds it. Without it
+ * (while a size is being typed) nothing moves sideways: `looseCases` tells which ones hang.
  */
-export function settle(placed: Placed[], types: Map<string, CaseType>): Placed[] {
+export function settle(placed: Placed[], types: Map<string, CaseType>, truck?: TruckSize): Placed[] {
   const order = [...placed].sort((a, b) => a.z - b.z);
-  const done: (Placed & { top: number; f: ReturnType<typeof footprint> })[] = [];
+  const boxes: Box[] = [];
+  const at = new Map<string, { x: number; y: number; z: number }>();
   for (const p of order) {
     const t = types.get(p.type);
     if (!t) continue;
     const f = footprint(p, t);
-    const z = Math.max(0, ...done.filter((d) => overlaps(f, d.f)).map((d) => d.top));
-    done.push({ ...p, z, top: z + f.h, f });
+    const to = (truck && rest(f, boxes, truck)) ?? { x: p.x, y: p.y, z: topUnder(f, boxes) };
+    at.set(p.uid, to);
+    boxes.push({ ...f, ...to, top: to.z + f.h });
   }
-  const byUid = new Map(done.map((d) => [d.uid, d]));
-  return placed.filter((p) => byUid.has(p.uid)).map((p) => ({ ...p, z: byUid.get(p.uid)!.z }));
+  return placed.filter((p) => at.has(p.uid)).map((p) => ({ ...p, ...at.get(p.uid)! }));
 }
 
-/** Where a dragged case would rest if dropped here: the top of whatever is under it. */
-export function restingZ(f: { x: number; y: number; l: number; w: number }, placed: Placed[], types: Map<string, CaseType>, skip?: string) {
-  let z = 0;
+/** Where a dragged case would end up if dropped here, or null when nothing would hold it. */
+export function landing(f: Rect & { h: number }, truck: TruckSize, placed: Placed[], types: Map<string, CaseType>) {
+  return rest(f, boxesOf(placed, types), truck);
+}
+
+/** The load with one case turned or tipped where it stands, or null when it has no room for that. */
+export function turned(placed: Placed[], types: Map<string, CaseType>, truck: TruckSize, id: string, change: Partial<Pick<Placed, "rot" | "tilt">>): Placed[] | null {
+  const p = placed.find((x) => x.uid === id);
+  const t = p && types.get(p.type);
+  if (!p || !t) return null;
+  const at = snap(footprint({ ...p, ...change }, t), truck, placed, types, id, 0);
+  // a hair higher: it gives way to its neighbours, and still goes in before the cases on top of it
+  const next = settle(placed.map((x) => (x.uid === id ? { ...x, ...change, ...at, z: x.z + 0.001 } : x)), types, truck);
+  const q = next.find((x) => x.uid === id)!;
+  const f = footprint(q, t);
+  const fits = f.x + f.l <= truck.l + 0.01 && f.y + f.w <= truck.w + 0.01;
+  // nor may it leave the cases it was holding in the air
+  return fits && held(f, q.z, boxesOf(next, types, id)) && looseCases(next, types).size <= looseCases(placed, types).size ? next : null;
+}
+
+/** How many places are tried in each direction when a group does not fit where it was dropped. */
+const TRIES = 250;
+
+/**
+ * The load with several cases moved together, keeping their places relative to each other, or null when they fit nowhere.
+ * They land where they are dropped (lined up with walls and cases nearby) if everything under them holds each one, else
+ * at the nearest place that does.
+ */
+export function moveGroup(placed: Placed[], types: Map<string, CaseType>, truck: TruckSize, ids: ReadonlySet<string>, dx: number, dy: number): Placed[] | null {
+  const group = placed.filter((p) => ids.has(p.uid) && types.has(p.type)).sort((a, b) => a.z - b.z);
+  if (!group.length) return placed;
+  // the ones they were holding come down first
+  const others = settle(placed.filter((p) => !ids.has(p.uid)), types, truck);
+  const under = boxesOf(others, types);
+  const feet = group.map((p) => footprint(p, types.get(p.type)!));
+  const x0 = Math.min(...feet.map((f) => f.x));
+  const y0 = Math.min(...feet.map((f) => f.y));
+  const all = { x: x0 + dx, y: y0 + dy, l: Math.max(...feet.map((f) => f.x + f.l)) - x0, w: Math.max(...feet.map((f) => f.y + f.w)) - y0 };
+  if (all.l > truck.l + 0.01 || all.w > truck.w + 0.01) return null;
+
+  /** Each one's height with the group's corner at (x, y), or null when one of them would hang (or hit the ceiling). */
+  const put = (x: number, y: number, low: boolean): number[] | null => {
+    const boxes = [...under];
+    const zs: number[] = [];
+    for (const f0 of feet) {
+      const f = { ...f0, x: f0.x - x0 + x, y: f0.y - y0 + y };
+      const z = topUnder(f, boxes);
+      if (!held(f, z, boxes) || (low && tooHigh(f, z, truck))) return null;
+      zs.push(z);
+      boxes.push({ ...f, z, top: z + f.h });
+    }
+    return zs;
+  };
+
+  const at = snap(all, truck, others, types);
+  let best = { ...at, zs: put(at.x, at.y, false) };
+  if (!best.zs) {
+    const line = (v: number, max: number, edges: number[]) =>
+      [...new Set([v, 0, max, ...edges].map((c) => Math.round(c * 1000) / 1000))]
+        .filter((c) => c >= 0 && c <= max + 0.01)
+        .map((c) => ({ c, d: Math.abs(c - v) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, TRIES);
+    // every way one of the group can sit against, or line up with, a case that stays
+    const xs = line(at.x, truck.l - all.l, feet.flatMap((f) => under.flatMap((b) => [b.x, b.x + b.l, b.x - f.l, b.x + b.l - f.l].map((v) => v - (f.x - x0)))));
+    const ys = line(at.y, truck.w - all.w, feet.flatMap((f) => under.flatMap((b) => [b.y, b.y + b.w, b.y - f.w, b.y + b.w - f.w].map((v) => v - (f.y - y0)))));
+    let far = Infinity;
+    for (const x of xs) {
+      if (x.d >= far) break;
+      for (const y of ys) {
+        const d = Math.hypot(x.d, y.d);
+        if (d >= far) break;
+        const zs = put(x.c, y.c, true);
+        if (!zs) continue;
+        best = { x: x.c, y: y.c, zs };
+        far = d;
+      }
+    }
+  }
+  if (!best.zs) return null;
+  const moved = group.map((p, i) => ({ ...p, x: feet[i].x - x0 + best.x, y: feet[i].y - y0 + best.y, z: best.zs![i] }));
+  return [...others, ...moved];
+}
+
+/**
+ * The load centered between the side walls. It goes row by row: cases that share any length of the truck (side by side
+ * or stacked) move together, so nothing bumps into anything or loses what holds it. Front to back nothing moves.
+ */
+export function centered(placed: Placed[], types: Map<string, CaseType>, truck: TruckSize): Placed[] {
+  const items = placed
+    .flatMap((p) => {
+      const t = types.get(p.type);
+      return t ? [{ uid: p.uid, f: footprint(p, t) }] : [];
+    })
+    .sort((a, b) => a.f.x - b.f.x);
+  const rows: { end: number; items: typeof items }[] = [];
+  for (const it of items) {
+    const row = rows[rows.length - 1];
+    if (row && it.f.x < row.end - 0.01) {
+      row.items.push(it);
+      row.end = Math.max(row.end, it.f.x + it.f.l);
+    } else rows.push({ end: it.f.x + it.f.l, items: [it] });
+  }
+  const shift = new Map<string, number>();
+  for (const row of rows) {
+    const lo = Math.min(...row.items.map((i) => i.f.y));
+    const hi = Math.max(...row.items.map((i) => i.f.y + i.f.w));
+    const by = (truck.w - (hi - lo)) / 2 - lo;
+    // wider than the truck: left alone
+    if (hi - lo <= truck.w && Math.abs(by) > 0.05) for (const i of row.items) shift.set(i.uid, by);
+  }
+  return shift.size ? placed.map((p) => (shift.has(p.uid) ? { ...p, y: p.y + shift.get(p.uid)! } : p)) : placed;
+}
+
+/** The cases without enough under them, by uid: from a plan saved before this was checked, or after a size changed. */
+export function looseCases(placed: Placed[], types: Map<string, CaseType>): Set<string> {
+  const out = new Set<string>();
   for (const p of placed) {
     const t = types.get(p.type);
-    if (!t || p.uid === skip) continue;
-    const g = footprint(p, t);
-    if (overlaps(f, g)) z = Math.max(z, p.z + g.h);
+    if (t && !held(footprint(p, t), p.z, boxesOf(placed, types, p.uid))) out.add(p.uid);
   }
-  return z;
+  return out;
+}
+
+/** The height a case would rest at here: the top of whatever is under it. */
+export function restingZ(f: Rect, placed: Placed[], types: Map<string, CaseType>, skip?: string) {
+  return topUnder(f, boxesOf(placed, types, skip));
 }
 
 /** Keeps a case inside the walls and pulls its edges onto nearby walls and case edges, so rows line up. */
@@ -174,8 +380,8 @@ export function findSpot(t: CaseType, truck: TruckSize, placed: Placed[], types:
         if (tooHigh(f, z, truck)) continue;
         if (z > 0) {
           // on a stack only when one case holds all of it
-          const held = boxes.some((b, i) => Math.abs(placed[i].z + b.h - z) < 0.01 && b.x <= x + 0.01 && b.y <= y + 0.01 && b.x + b.l >= x + l - 0.01 && b.y + b.w >= y + w - 0.01);
-          if (!held) continue;
+          const whole = boxes.some((b, i) => Math.abs(placed[i].z + b.h - z) < 0.01 && b.x <= x + 0.01 && b.y <= y + 0.01 && b.x + b.l >= x + l - 0.01 && b.y + b.w >= y + w - 0.01);
+          if (!whole) continue;
         }
         if (!best || (z > 0 ? 1 : 0) < (best.z > 0 ? 1 : 0) || ((z > 0) === (best.z > 0) && (x < best.x - 0.01 || (Math.abs(x - best.x) < 0.01 && y < best.y - 0.01)))) best = { x, y, z, rot };
       }
