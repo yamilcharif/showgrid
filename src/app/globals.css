@@ -1203,6 +1203,8 @@ a.co:hover { text-decoration-color: currentColor; }
   .sc-arm { justify-items: start; }
   .sc-lane { grid-template-columns: 70px minmax(0, 1fr); }
   .sc-lane-name { font-size: 11px; }
+  /* every other time on the ruler: all of them don't fit and print over each other */
+  .sc-tick.odd { display: none; }
 }
 .sc-diag { display: grid; gap: 6px; }
 .sc-chans { display: flex; gap: 4px; }

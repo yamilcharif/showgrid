@@ -687,9 +687,11 @@ export function ShowCallTool() {
                 <div className="sc-track">
                   {Array.from({ length: 11 }, (_, i) => {
                     const step = zoom / 10;
-                    const at = Math.ceil(win.from / step) * step + i * step;
+                    const n = Math.ceil(win.from / step) + i;
+                    const at = n * step;
+                    if (n < 0) return null; // before the song starts there is no time to show
                     return (
-                      <span key={i} className="sc-tick" style={{ left: `${xOf(at)}%` }}>
+                      <span key={n} className={n % 2 ? "sc-tick odd" : "sc-tick"} style={{ left: `${xOf(at)}%` }}>
                         {fmtTc(at, s.fps).slice(3, 8)}
                       </span>
                     );
