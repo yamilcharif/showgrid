@@ -20,6 +20,8 @@ import {
   footprint,
   GROUP_PRESETS,
   barLoss,
+  dropSamples,
+  findSpot,
   tooHigh,
   restingZ,
   settle,
@@ -33,6 +35,8 @@ import {
   truckName,
   type TruckPlan as Saved,
 } from "@/lib/truck";
+import { CaseList } from "./CaseList";
+import { CaseSearch } from "./CaseSearch";
 import { GroupTable } from "./GroupTable";
 import { TruckPrint, type PrintMode } from "./TruckPrint";
 
@@ -46,13 +50,8 @@ const PAD = 14;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-/** The starting plan, its sample cases named in the page's language (fixed ids: it is built while the page is pre-rendered, where random values are not allowed). */
-const startPlan = (names: readonly string[]): Saved => ({
-  truck: TRUCKS[2],
-  types: CASE_PRESETS.slice(0, 3).map((p, i) => ({ ...p, name: names[i] ?? p.name, id: `sample-${i}`, qty: [8, 1, 6][i], color: CASE_COLORS[i] })),
-  placed: [],
-  metric: false,
-});
+/** A new plan: an empty truck and an empty case list. */
+const START: Saved = { truck: TRUCKS[2], types: [], placed: [], metric: false };
 
 interface Drag {
   /** moving a case already in the truck; null when it comes from the list */
@@ -65,6 +64,9 @@ interface Drag {
   gy: number;
   x: number;
   y: number;
+  /** the pointer on the screen */
+  px: number;
+  py: number;
   over: boolean;
 }
 
@@ -73,10 +75,9 @@ export function TruckPlanner() {
   const { t: T, locale } = useI18n();
   const tf = T.files;
   // kept in the open project, or on this device
-  const [start] = useState(() => startPlan(t.presetNames));
-  const { state, setState, project, saving } = useToolState("truck", STORE_KEY, start, (v) => {
+  const { state, setState, project, saving } = useToolState("truck", STORE_KEY, START, (v) => {
     const saved = v as Saved;
-    return saved?.truck && Array.isArray(saved.types) && Array.isArray(saved.placed) ? saved : start;
+    return saved?.truck && Array.isArray(saved.types) && Array.isArray(saved.placed) ? dropSamples(saved, t.presetNames) : START;
   });
   const [sel, setSel] = useState<string | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -179,12 +180,12 @@ export function TruckPlanner() {
 
   // where the press started, until it turns into a drag: a press that never moves only selects the case
   const press = useRef<{ x: number; y: number } | null>(null);
-  const startDrag = (e: React.PointerEvent, d: Omit<Drag, "x" | "y" | "over">) => {
+  const startDrag = (e: React.PointerEvent, d: Omit<Drag, "x" | "y" | "px" | "py" | "over">) => {
     e.preventDefault();
     press.current = { x: e.clientX, y: e.clientY };
     const p = toTruck(e);
     setSel(d.uid);
-    setDrag({ ...d, x: p ? p.x - d.gx : -9999, y: p ? p.y - d.gy : -9999, over: false });
+    setDrag({ ...d, x: p ? p.x - d.gx : -9999, y: p ? p.y - d.gy : -9999, px: e.clientX, py: e.clientY, over: false });
   };
 
   useEffect(() => {
@@ -196,7 +197,7 @@ export function TruckPlanner() {
       if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) < 5) return;
       press.current = null;
       const over = p.x > -CAB * 0.3 && p.x < truck.l + 20 && p.y > -20 && p.y < truck.w + 20;
-      setDrag({ ...d, x: p.x - d.gx, y: p.y - d.gy, over });
+      setDrag({ ...d, x: p.x - d.gx, y: p.y - d.gy, px: e.clientX, py: e.clientY, over });
     };
     const up = () => {
       const d = dragRef.current;
@@ -229,16 +230,36 @@ export function TruckPlanner() {
       if (e.key === "Escape") setDrag(null);
     };
     window.addEventListener("pointermove", move);
+    // the phone took the touch for itself (a call, a system gesture): nothing moves
+    const cancel = () => {
+      press.current = null;
+      setDrag(null);
+    };
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", key);
     };
     // the listeners only need re-binding when a drag starts or ends, or the plan changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag !== null, truck, placed, typeMap, update, setDrag]);
+
+  // a case held at the top or bottom edge scrolls the page, to reach the truck when it is off the screen (phones)
+  useEffect(() => {
+    if (!drag) return;
+    const id = setInterval(() => {
+      const d = dragRef.current;
+      if (!d || press.current) return;
+      if (d.py > window.innerHeight - 90) window.scrollBy(0, 14);
+      else if (d.py < 100) window.scrollBy(0, -14);
+    }, 16);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs for as long as something is held
+  }, [drag !== null]);
 
   const rotate = useCallback(
     (id: string) =>
@@ -271,6 +292,17 @@ export function TruckPlanner() {
     update((s) => ({ ...s, placed: s.placed.filter((p) => p.uid !== id) }));
     setSel(null);
   }, [update]);
+
+  const [noRoom, setNoRoom] = useState<string | null>(null);
+  /** Puts one more of a case in the first place it fits, for whoever would rather not drag. */
+  const loadOne = (ty: CaseType) => {
+    const at = findSpot(ty, truck, placed, typeMap);
+    setNoRoom(at ? null : ty.name);
+    if (!at) return;
+    const id = uid();
+    update((s) => ({ ...s, placed: [...s.placed, { uid: id, type: ty.id, x: at.x, y: at.y, z: 1e6, rot: at.rot, tilt: 0 }] }));
+    setSel(id);
+  };
 
   // keyboard on the selected case
   useEffect(() => {
@@ -422,6 +454,59 @@ export function TruckPlanner() {
             ))}
           </div>
         </div>
+        <h2>{t.cases}</h2>
+        <CaseSearch
+          metric={metric}
+          onAdd={(c) => update((s) => ({ ...s, types: [...s.types, { id: uid(), name: c.name, l: c.l, w: c.w, h: c.h, wt: c.wt, qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }))}
+        />
+        <CaseList
+          t={t}
+          cases={left}
+          groups={state.groups ?? []}
+          metric={metric}
+          toShown={toShown}
+          fromShown={fromShown}
+          toShownWt={toShownWt}
+          fromShownWt={fromShownWt}
+          onChange={(id, patch) => update((s) => ({ ...s, types: s.types.map((x) => (x.id === id ? { ...x, ...patch } : x)) }))}
+          onRemove={(id) => update((s) => ({ ...s, types: s.types.filter((x) => x.id !== id) }))}
+          onDrag={(e, ty) => startDrag(e, { uid: null, type: ty.id, rot: false, tilt: 0, gx: ty.l / 2, gy: ty.w / 2 })}
+          onLoad={loadOne}
+        />
+        {noRoom && (
+          <p className="case-noroom small" role="alert">
+            {fmt(t.noRoom, { name: noRoom })}
+          </p>
+        )}
+        <div className="inv-actions">
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => update((s) => ({ ...s, types: [...s.types, { id: uid(), name: t.newCase, l: 48, w: 24, h: 30, qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }))}
+          >
+            {t.addCase}
+          </button>
+          <select
+            value=""
+            aria-label={t.preset}
+            onChange={(e) => {
+              const i = Number(e.target.value);
+              const p = CASE_PRESETS[i];
+              if (p) update((s) => ({ ...s, types: [...s.types, { ...p, name: t.presetNames[i] ?? p.name, id: uid(), qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }));
+            }}
+          >
+            <option value="">{t.preset}</option>
+            {CASE_PRESETS.map((p, i) => (
+              <option key={p.name} value={i}>
+                {t.presetNames[i] ?? p.name} · {len(p.l)} × {len(p.w)} × {len(p.h)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <details className="truck-more">
+          <summary>{t.moreSettings}</summary>
+          <div>
         <div className="truck-dims">
           {(["l", "w", "h"] as const).map((k) => (
             <label key={k} className="field">
@@ -560,96 +645,8 @@ export function TruckPlanner() {
             <option value={-1}>{t.newGroup}</option>
           </select>
         </div>
-
-        <h2>{t.cases}</h2>
-        <table className="truck-cases">
-          <thead>
-            <tr>
-              <th />
-              <th>{t.caseName}</th>
-              <th>{metric ? "L cm" : "L in"}</th>
-              <th>{metric ? "W cm" : "W in"}</th>
-              <th>{metric ? "H cm" : "H in"}</th>
-              <th>{metric ? "kg" : "lb"}</th>
-              <th>{t.qty}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {types.map((ty) => {
-              const set = (patch: Partial<CaseType>) => update((s) => ({ ...s, types: s.types.map((x) => (x.id === ty.id ? { ...x, ...patch } : x)) }));
-              return (
-                <tr key={ty.id}>
-                  <td>
-                    <input type="color" className="swatch-pick" value={ty.color} aria-label={t.changeColor} title={t.changeColor} onChange={(e) => set({ color: e.target.value })} />
-                  </td>
-                  <td>
-                    <input value={ty.name} maxLength={60} aria-label={t.caseName} onChange={(e) => set({ name: e.target.value })} />
-                    {(state.groups?.length ?? 0) > 0 && (
-                      <select
-                        className="case-group"
-                        value={ty.group ?? ""}
-                        aria-label={t.groupCol}
-                        onChange={(e) => {
-                          const g = state.groups?.find((x) => x.id === e.target.value);
-                          set(g ? { group: g.id, color: g.color } : { group: null });
-                        }}
-                      >
-                        <option value="">{t.groupNone}</option>
-                        {state.groups!.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </td>
-                  {(["l", "w", "h"] as const).map((k) => (
-                    <td key={k}>
-                      <NumInput min={1} aria-label={k} value={toShown(ty[k])} onChange={(e) => set({ [k]: fromShown(e.target.value) })} />
-                    </td>
-                  ))}
-                  <td>
-                    <NumInput min={0} aria-label={t.weight} value={toShownWt(ty.wt)} onChange={(e) => set({ wt: fromShownWt(e.target.value) })} />
-                  </td>
-                  <td>
-                    <NumInput min={0} max={500} aria-label={t.qty} value={ty.qty} onChange={(e) => set({ qty: Math.max(0, Math.min(500, Math.round(Number(e.target.value) || 0))) })} />
-                  </td>
-                  <td>
-                    <button type="button" className="link small" onClick={() => update((s) => ({ ...s, types: s.types.filter((x) => x.id !== ty.id) }))}>
-                      {t.remove}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <div className="inv-actions">
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => update((s) => ({ ...s, types: [...s.types, { id: uid(), name: t.newCase, l: 48, w: 24, h: 30, qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }))}
-          >
-            {t.addCase}
-          </button>
-          <select
-            value=""
-            aria-label={t.preset}
-            onChange={(e) => {
-              const i = Number(e.target.value);
-              const p = CASE_PRESETS[i];
-              if (p) update((s) => ({ ...s, types: [...s.types, { ...p, name: t.presetNames[i] ?? p.name, id: uid(), qty: 1, color: CASE_COLORS[s.types.length % CASE_COLORS.length] }] }));
-            }}
-          >
-            <option value="">{t.preset}</option>
-            {CASE_PRESETS.map((p, i) => (
-              <option key={p.name} value={i}>
-                {t.presetNames[i] ?? p.name} · {len(p.l)} × {len(p.w)} × {len(p.h)}
-              </option>
-            ))}
-          </select>
-        </div>
+          </div>
+        </details>
       </aside>
 
       <section className="truck-main">
@@ -681,28 +678,6 @@ export function TruckPlanner() {
         </div>
 
         {(state.groups?.length ?? 0) > 0 && placed.length > 0 && <GroupTable plan={state} t={t} metric={metric} />}
-
-        <div className="truck-tray" aria-label={t.toLoad}>
-          <strong>{t.toLoad}</strong>
-          {left.some((x) => x.n) ? (
-            left
-              .filter((x) => x.n)
-              .map(({ ty, n }) => (
-                <button
-                  key={ty.id}
-                  type="button"
-                  className="tray-case"
-                  style={{ borderColor: ty.color }}
-                  onPointerDown={(e) => startDrag(e, { uid: null, type: ty.id, rot: false, tilt: 0, gx: ty.l / 2, gy: ty.w / 2 })}
-                >
-                  <span className="swatch" style={{ background: ty.color }} />
-                  {ty.name} <span className="muted">{fmt(t.left, { n })}</span>
-                </button>
-              ))
-          ) : (
-            <span className="muted small">{placed.length ? t.allLoaded : t.toLoadHint}</span>
-          )}
-        </div>
 
         {/* turn and tilt, always in sight: they act on the case clicked in the plan */}
         <div className={selCase ? "case-tools on" : "case-tools"}>
@@ -782,6 +757,10 @@ export function TruckPlanner() {
               const g = footprint(o, typeMap.get(o.type)!);
               return g.x < f.x + f.l && f.x < g.x + g.l && g.y < f.y + f.w && f.y < g.y + g.w;
             }).length;
+            // a long name is cut to what fits on the case, after its number
+            const size = Math.min(9, f.w / 2.6, f.l / 6);
+            const room = Math.max(0, Math.floor((f.l - 4) / (size * 0.58)) - (level ? 8 : 3));
+            const short = ty.name.length > room ? (room > 3 ? `${ty.name.slice(0, room - 1).trim()}…` : "") : ty.name;
             return (
               <g
                 key={p.uid}
@@ -794,8 +773,8 @@ export function TruckPlanner() {
               >
                 <rect x={CAB + f.x} y={f.y} width={f.l} height={f.w} fill={ty.color} />
                 {!covered && f.l > 14 && f.w > 8 && (
-                  <text x={CAB + f.x + f.l / 2} y={f.y + f.w / 2} textAnchor="middle" dominantBaseline="middle" style={{ fontSize: Math.min(9, f.w / 2.6, f.l / 6) }}>
-                    #{nums.get(p.uid)} {level ? `▲${height > 1 ? ` ×${height}` : ""} ${ty.name}` : ty.name}
+                  <text x={CAB + f.x + f.l / 2} y={f.y + f.w / 2} textAnchor="middle" dominantBaseline="middle" style={{ fontSize: size }}>
+                    #{nums.get(p.uid)} {level ? `▲${height > 1 ? ` ×${height}` : ""} ${short}` : short}
                   </text>
                 )}
               </g>
@@ -836,6 +815,13 @@ export function TruckPlanner() {
 
         <h2 className="truck-3d-title">{t.view3d}</h2>
         <Truck3D truck={truck} boxes={boxes3d} hint={t.orbit} reset={t.resetView} shotRef={shotRef} />
+        {/* the case in hand, until it is over the truck and the plan draws it in place */}
+        {drag && !drag.over && drag.px > 0 && ghost && (
+          <div className="case-hand" style={{ left: drag.px, top: drag.py, borderColor: ghost.ty.color }}>
+            <span className="swatch" style={{ background: ghost.ty.color }} />
+            {ghost.ty.name}
+          </div>
+        )}
         {printing && (
           <TruckPrint mode={printing.mode} label={fleet.length > 1 ? curName : undefined} truck={truck} placed={placed} types={typeMap} metric={metric} fromDoors={fromDoors} shot={printing.shot} logo={state.logo ?? null} groups={state.groups ?? []} />
         )}

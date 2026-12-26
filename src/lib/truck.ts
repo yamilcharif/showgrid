@@ -69,6 +69,19 @@ export const CASE_PRESETS: Omit<CaseType, "id" | "qty" | "color">[] = [
   { name: "Speaker cart", l: 56, w: 30, h: 48, wt: 450 },
 ];
 
+/**
+ * Plans used to open with three sample cases, which stayed on as if they were yours. Takes out the ones never touched
+ * or loaded: same name, size, weight and quantity as the sample.
+ */
+export function dropSamples<T extends Pick<TruckPlan, "types" | "placed" | "fleet">>(plan: T, names: readonly string[]): T {
+  const used = new Set([...plan.placed, ...(plan.fleet ?? []).flatMap((f) => f.placed)].map((p) => p.type));
+  const sample = (ty: CaseType) =>
+    !used.has(ty.id) &&
+    !ty.group &&
+    CASE_PRESETS.slice(0, 3).some((p, i) => (ty.name === p.name || ty.name === names[i]) && ty.l === p.l && ty.w === p.w && ty.h === p.h && ty.wt === p.wt && ty.qty === [8, 1, 6][i]);
+  return plan.types.some(sample) ? { ...plan, types: plan.types.filter((ty) => !sample(ty)) } : plan;
+}
+
 /** Footprint of a placed case on the floor plan. */
 export function footprint(p: Placed, t: CaseType) {
   // standing on its end, the length becomes the height
@@ -136,6 +149,38 @@ export function snap(
   };
   const clamp = (v: number, max: number) => Math.min(Math.max(0, v), Math.max(0, max));
   return { x: clamp(near(f.x, xs), truck.l - f.l), y: clamp(near(f.y, ys), truck.w - f.w) };
+}
+
+/**
+ * A place for one more case without dragging it: the first free spot on the floor from the front, turned if that is
+ * the only way it fits, else on top of a stack that leaves room under the ceiling. Null when it fits nowhere.
+ */
+export function findSpot(t: CaseType, truck: TruckSize, placed: Placed[], types: Map<string, CaseType>) {
+  const boxes = placed.flatMap((p) => {
+    const ty = types.get(p.type);
+    return ty ? [footprint(p, ty)] : [];
+  });
+  const xs = [...new Set([0, ...boxes.map((b) => b.x + b.l), ...boxes.map((b) => b.x)])].sort((a, b) => a - b);
+  const ys = [...new Set([0, ...boxes.map((b) => b.y + b.w), ...boxes.map((b) => b.y)])].sort((a, b) => a - b);
+  let best: { x: number; y: number; z: number; rot: boolean } | null = null;
+  for (const rot of [false, true]) {
+    const l = rot ? t.w : t.l;
+    const w = rot ? t.l : t.w;
+    for (const x of xs)
+      for (const y of ys) {
+        if (x + l > truck.l + 0.01 || y + w > truck.w + 0.01) continue;
+        const f = { x, y, l, w, h: t.h };
+        const z = restingZ(f, placed, types);
+        if (tooHigh(f, z, truck)) continue;
+        if (z > 0) {
+          // on a stack only when one case holds all of it
+          const held = boxes.some((b, i) => Math.abs(placed[i].z + b.h - z) < 0.01 && b.x <= x + 0.01 && b.y <= y + 0.01 && b.x + b.l >= x + l - 0.01 && b.y + b.w >= y + w - 0.01);
+          if (!held) continue;
+        }
+        if (!best || (z > 0 ? 1 : 0) < (best.z > 0 ? 1 : 0) || ((z > 0) === (best.z > 0) && (x < best.x - 0.01 || (Math.abs(x - best.x) < 0.01 && y < best.y - 0.01)))) best = { x, y, z, rot };
+      }
+  }
+  return best;
 }
 
 /** The ceiling over a case: the truck's height, or the clearance under the low bar where the case reaches it. */
